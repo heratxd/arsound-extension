@@ -561,17 +561,177 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
     };
   }
 
+  // 2b. Kugou synced LRC fallback
+  try {
+    const kugou = await fetchKugouLyrics({ artist: clean.artist || rawArtist, title: clean.title || rawTitle, durationSec });
+    if (kugou?.synced?.length) return kugou;
+  } catch {}
+
   if (spicyStaticFallback) return spicyStaticFallback;
-  if (!record) throw new Error('Текст песни не найден (проверены SpicyLyrics и LRCLIB)');
+  if (record?.plainLyrics) {
+    return {
+      source: 'LRCLIB',
+      syncKind: 'static',
+      trackName: record.trackName,
+      artistName: record.artistName,
+      instrumental: !!record.instrumental,
+      synced: null,
+      plain: record.plainLyrics,
+    };
+  }
+
+  // 3. Static fallbacks: Genius -> lyrics.ovh
+  try {
+    const genius = await fetchGeniusLyrics({ artist: clean.artist || rawArtist, title: clean.title || rawTitle });
+    if (genius?.plain) return genius;
+  } catch {}
+
+  try {
+    const ovh = await fetchLyricsOvh({ artist: clean.artist || rawArtist, title: clean.title || rawTitle });
+    if (ovh?.plain) return ovh;
+  } catch {}
+
+  throw new Error('Текст песни не найден (проверены SpicyLyrics, LRCLIB, Kugou, Genius и lyrics.ovh)');
+}
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, ' ');
+}
+
+function decodeBase64Utf8(b64) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+async function fetchKugouLyrics({ artist, title, durationSec }) {
+  const q = `${artist} ${title}`.trim();
+  if (!q) return null;
+  const sUrl = `https://mobileservice.kugou.com/api/v3/search/song?format=json&keyword=${encodeURIComponent(q)}&page=1&pagesize=5`;
+  const sRes = await fetch(sUrl);
+  if (!sRes.ok) return null;
+  const sJson = await sRes.json();
+  const list = sJson?.data?.info || [];
+  if (!list.length) return null;
+
+  const picked = list.find((it) => isArtistSimilar(artist, it.singername) && (!durationSec || Math.abs((it.duration || 0) - durationSec) <= 15))
+    || list.find((it) => isArtistSimilar(artist, it.singername))
+    || list[0];
+  if (!picked?.hash) return null;
+
+  const cUrl = `https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=&duration=${Math.round((durationSec || picked.duration || 0) * 1000)}&hash=${picked.hash}`;
+  const cRes = await fetch(cUrl);
+  if (!cRes.ok) return null;
+  const cJson = await cRes.json();
+  const cand = cJson?.candidates?.[0];
+  if (!cand?.id || !cand?.accesskey) return null;
+
+  const dUrl = `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(cand.id)}&accesskey=${encodeURIComponent(cand.accesskey)}&fmt=lrc&charset=utf8`;
+  const dRes = await fetch(dUrl);
+  if (!dRes.ok) return null;
+  const dJson = await dRes.json();
+  if (!dJson?.content) return null;
+
+  const rawLrc = decodeBase64Utf8(dJson.content);
+  const synced = parseLrc(rawLrc).filter((l) => !/^(?:ti|ar|al|by|offset)\s*:/i.test(l.text));
+  if (!synced.length) return null;
 
   return {
-    source: 'LRCLIB',
+    source: 'Kugou',
+    syncKind: 'line',
+    trackName: picked.songname || title,
+    artistName: picked.singername || artist,
+    instrumental: false,
+    synced,
+    plain: synced.map((l) => l.text).join('\n'),
+  };
+}
+
+function extractGeniusContainers(html) {
+  const parts = [];
+  const openRe = /<div[^>]*data-lyrics-container="true"[^>]*>/gi;
+  let m;
+  while ((m = openRe.exec(html))) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let end = html.length;
+    const tagRe = /<(\/?)div\b[^>]*>/gi;
+    tagRe.lastIndex = start;
+    let t;
+    while ((t = tagRe.exec(html))) {
+      if (t[1] === '/') depth--;
+      else depth++;
+      if (depth === 0) {
+        end = t.index;
+        break;
+      }
+    }
+    let chunk = html.slice(start, end);
+    chunk = chunk.replace(/<div[^>]*data-exclude-from-selection="true"[^>]*>[\s\S]*?<\/div>/gi, '');
+    chunk = chunk.replace(/<br\s*\/?>/gi, '\n');
+    chunk = chunk.replace(/<\/(p|div|li)>/gi, '\n');
+    chunk = chunk.replace(/<[^>]+>/g, '');
+    chunk = decodeHtmlEntities(chunk).trim();
+    if (chunk) parts.push(chunk);
+  }
+  return parts.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+async function fetchGeniusLyrics({ artist, title }) {
+  const q = `${artist} ${title}`.trim();
+  if (!q) return null;
+  const sRes = await fetch(`https://genius.com/api/search/song?q=${encodeURIComponent(q)}`);
+  if (!sRes.ok) return null;
+  const sJson = await sRes.json();
+  const hits = sJson?.response?.sections?.[0]?.hits || [];
+  if (!hits.length) return null;
+
+  const picked = hits.find((h) => isArtistSimilar(artist, h.result?.primary_artist?.name || h.result?.artist_names))
+    || hits[0];
+  const songUrl = picked?.result?.url;
+  if (!songUrl) return null;
+
+  const pageRes = await fetch(songUrl);
+  if (!pageRes.ok) return null;
+  const html = await pageRes.text();
+  const plain = extractGeniusContainers(html);
+  if (!plain) return null;
+
+  return {
+    source: 'Genius',
     syncKind: 'static',
-    trackName: record.trackName,
-    artistName: record.artistName,
-    instrumental: !!record.instrumental,
+    trackName: picked.result?.title || title,
+    artistName: picked.result?.artist_names || artist,
+    instrumental: false,
     synced: null,
-    plain: record.plainLyrics || '',
+    plain,
+  };
+}
+
+async function fetchLyricsOvh({ artist, title }) {
+  if (!artist || !title) return null;
+  const res = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`);
+  if (!res.ok) return null;
+  const json = await res.json();
+  const plain = String(json?.lyrics || '').trim();
+  if (!plain) return null;
+  return {
+    source: 'lyrics.ovh',
+    syncKind: 'static',
+    trackName: title,
+    artistName: artist,
+    instrumental: false,
+    synced: null,
+    plain,
   };
 }
 
