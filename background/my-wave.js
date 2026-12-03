@@ -92,18 +92,50 @@ function trackFingerprint(track) {
   return `${normalizeKey(artist)}::${normalizeKey(track.title)}`;
 }
 
+function isArtistMatch(wanted, candidate) {
+  const a = normalizeKey(wanted);
+  const b = normalizeKey(candidate);
+  if (!a || !b) return false;
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  const wa = a.split(/\s+/).filter((w) => w.length > 1);
+  const wb = new Set(b.split(/\s+/).filter((w) => w.length > 1));
+  return wa.length > 0 && wa.every((w) => wb.has(w));
+}
+
+function isGenreCompatible(seedTracks, candidate) {
+  if (!seedTracks?.length || !candidate) return true;
+  const seedBlob = seedTracks
+    .map((t) => `${t.genre || ''} ${t.tag_list || ''}`.toLowerCase())
+    .join(' ');
+  const candGenre = String(candidate.genre || '').trim().toLowerCase();
+  const candBlob = `${candGenre} ${String(candidate.tag_list || '').toLowerCase()}`.trim();
+  if (!candBlob) return true;
+
+  const seedIsRockOrMetal = /\b(rock|metal|punk|grunge|emo|screamo|hardcore)\b/i.test(seedBlob);
+  const seedHasNonRockGenre = /\b(gothangelz|hip[- ]?hop|rap|trap|indie|bedroom|electronic|pop|lofi|ambient|plugg|cloud|mood|alternative)\b/i.test(seedBlob);
+
+  // Block hard rock / metal / country / dubstep when seeds are not heavy rock/metal
+  if (!seedIsRockOrMetal && /\b(heavy metal|death metal|black metal|metalcore|deathcore|hard rock|classic rock|punk rock|grunge|country|bluegrass|dubstep|hardstyle)\b/i.test(candBlob)) {
+    return false;
+  }
+  if (!seedIsRockOrMetal && seedHasNonRockGenre && /^(rock|metal|punk|country)$/i.test(candGenre)) {
+    return false;
+  }
+  return true;
+}
+
 async function fetchDeezerArtistRadio(artistName, limit = 12) {
   if (!artistName) return [];
   try {
     const searchRes = await fetch(
-      `https://api.deezer.com/search/artist?limit=1&q=${encodeURIComponent(artistName)}`
+      `https://api.deezer.com/search/artist?limit=3&q=${encodeURIComponent(artistName)}`
     );
     if (!searchRes.ok) return [];
     const searchJson = await searchRes.json();
-    const artistId = searchJson?.data?.[0]?.id;
-    if (!artistId) return [];
+    const matched = (searchJson?.data || []).find((a) => isArtistMatch(artistName, a?.name));
+    if (!matched?.id) return [];
 
-    const radioRes = await fetch(`https://api.deezer.com/artist/${artistId}/radio?limit=${limit}`);
+    const radioRes = await fetch(`https://api.deezer.com/artist/${matched.id}/radio?limit=${limit}`);
     if (!radioRes.ok) return [];
     const radioJson = await radioRes.json();
     return (radioJson?.data || []).map((t) => ({
@@ -143,7 +175,7 @@ async function fetchLastFmSimilar(artistName, title, apiKey, limit = 10) {
   }
 }
 
-export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15, alreadyQueuedIds = [] }) {
+export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, seedArtist, count = 15, alreadyQueuedIds = [] }) {
   const settings = await getSettings();
   const disliked = settings.dislikeEnabled ? await getDislikedTracks() : {};
   const mem = await getWaveMemory();
@@ -158,20 +190,55 @@ export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15
   const isPlayableTrack = (t) => t?.id && t.media?.transcodings?.some((tr) => !tr.snipped && !isDrmTranscoding(tr));
 
   const seeds = [];
-  for (const u of [seedTrackUrl, currentTrackUrl]) {
-    if (!u || seeds.length) continue;
-    try {
-      const resolved = await resolveUrl(u);
-      if (resolved?.id) seeds.push(resolved);
-    } catch {}
+  const artistReqName = typeof seedArtist === 'string' ? seedArtist.trim() : String(seedArtist?.name || '').trim();
+  const artistReqUrl = typeof seedArtist === 'object' ? seedArtist?.url : null;
+
+  if (artistReqName || artistReqUrl) {
+    let targetName = artistReqName;
+    if (artistReqUrl) {
+      try {
+        const userObj = await resolveUrl(artistReqUrl);
+        if (userObj?.kind === 'user' && userObj.id) {
+          if (!targetName) targetName = userObj.username || '';
+          const uTracks = await scFetch(`/users/${userObj.id}/tracks?limit=15`).catch(() => ({ collection: [] }));
+          for (const t of uTracks.collection || []) {
+            if (isPlayableTrack(t)) seeds.push(t);
+          }
+        }
+      } catch {}
+    }
+    if (seeds.length < 3 && targetName) {
+      try {
+        const found = await searchTracks(targetName, 15);
+        for (const t of found) {
+          if (!isPlayableTrack(t)) continue;
+          const a = t.publisher_metadata?.artist || t.user?.username || '';
+          if (isArtistMatch(targetName, a) || normalizeKey(t.title).includes(normalizeKey(targetName))) {
+            seeds.push(t);
+          }
+        }
+      } catch {}
+    }
   }
 
-  try {
-    const likes = await getMyLikes(25);
-    for (const t of likes) {
-      if (t?.id && !hardNever.has(String(t.id))) seeds.push(t);
+  if (!seeds.length && !artistReqName && !artistReqUrl) {
+    for (const u of [seedTrackUrl, currentTrackUrl]) {
+      if (!u || seeds.length) continue;
+      try {
+        const resolved = await resolveUrl(u);
+        if (resolved?.id) seeds.push(resolved);
+      } catch {}
     }
-  } catch {}
+  }
+
+  if (!artistReqName && !artistReqUrl) {
+    try {
+      const likes = await getMyLikes(25);
+      for (const t of likes) {
+        if (t?.id && !hardNever.has(String(t.id))) seeds.push(t);
+      }
+    } catch {}
+  }
 
   if (!seeds.length && mem.heard?.length) {
     for (const id of mem.heard.slice(0, 4)) {
@@ -182,7 +249,7 @@ export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15
     }
   }
 
-  if (!seeds.length) {
+  if (!seeds.length && !artistReqName) {
     try {
       const charts = await scFetch('/charts?kind=top&genre=soundcloud:genres:all-music&limit=15');
       for (const item of charts?.collection || []) {
@@ -193,23 +260,18 @@ export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15
   }
 
   if (!seeds.length) {
-    try {
-      const fallbackSearch = await searchTracks('electronic', 12);
-      for (const t of fallbackSearch) {
-        if (t?.id && !hardNever.has(String(t.id))) seeds.push(t);
-      }
-    } catch {}
-  }
-
-  if (!seeds.length) {
-    throw new Error('Не удалось подобрать треки для Моей волны — проверьте подключение к SoundCloud.');
+    throw new Error(
+      artistReqName
+        ? `Не удалось найти треки исполнителя «${artistReqName}» для запуска волны.`
+        : 'Не удалось подобрать треки для Моей волны — проверьте подключение к SoundCloud.'
+    );
   }
 
   const pickedSeeds = [];
   const seenArtists = new Set();
   for (const s of seeds) {
     const a = normalizeKey(s.user?.username || s.publisher_metadata?.artist);
-    if (!seenArtists.has(a) || pickedSeeds.length === 0) {
+    if (artistReqName || !seenArtists.has(a) || pickedSeeds.length === 0) {
       pickedSeeds.push(s);
       seenArtists.add(a);
     }
@@ -252,8 +314,10 @@ export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15
     shuffledQueries.map(async (q) => {
       if (!q.artist || !q.title) return;
       try {
-        const found = await searchTracks(`${q.artist} - ${q.title}`, 3);
-        const playable = found.find(isPlayableTrack);
+        const found = await searchTracks(`${q.artist} - ${q.title}`, 5);
+        const playable = found.find(
+          (t) => isPlayableTrack(t) && isArtistMatch(q.artist, t.publisher_metadata?.artist || t.user?.username)
+        );
         if (playable) candidates.push({ track: playable, source: q.source });
       } catch {}
     })
@@ -266,6 +330,7 @@ export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15
 
   for (const { track, source } of shuffled) {
     if (!isPlayableTrack(track)) continue;
+    if (!isGenreCompatible(pickedSeeds, track)) continue;
     const idStr = String(track.id);
     if (hardNever.has(idStr)) continue;
 

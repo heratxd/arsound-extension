@@ -109,7 +109,7 @@
     );
   }
 
-  function openMyWave(seedTrackUrl = null) {
+  function openMyWave(seedTrackUrl = null, seedArtist = null) {
     window.__ARSOUND_OPEN_WAVE__?.(
       {
         rpc,
@@ -123,7 +123,8 @@
         },
         openSettings: (sec) => openArsoundSettings(sec),
       },
-      seedTrackUrl
+      seedTrackUrl,
+      seedArtist
     );
   }
 
@@ -1126,6 +1127,22 @@
         wBtn.addEventListener('click', () => openMyWave(location.href));
         group.appendChild(wBtn);
       }
+    }
+
+    // Artist profile page (.userInfoBar__buttons)
+    const userBtns = document.querySelectorAll('.userInfoBar__buttons');
+    for (const bar of userBtns) {
+      if (bar.querySelector('.arsound-artist-wave')) continue;
+      const targetGroup = bar.querySelector('.sc-button-group') || bar;
+      const nameEl = document.querySelector('.profileHeaderInfo__userName');
+      const artistName = nameEl?.textContent?.trim() || location.pathname.split('/').filter(Boolean)[0] || '';
+      if (!artistName) continue;
+      const wBtn = document.createElement('button');
+      wBtn.type = 'button';
+      wBtn.className = 'sc-button-secondary sc-button sc-button-medium sc-button-responsive arsound-artist-wave';
+      wBtn.innerHTML = `<div>${MI_WAVE}</div><span class="sc-button-label">Волна по артисту</span>`;
+      wBtn.addEventListener('click', () => openMyWave(null, { name: artistName, url: location.origin + '/' + location.pathname.split('/').filter(Boolean)[0] }));
+      targetGroup.appendChild(wBtn);
     }
 
     // Track rows (Playlists / Your Playback / Stream / Search)

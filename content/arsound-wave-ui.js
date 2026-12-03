@@ -27,6 +27,7 @@
   let waveRaf = null;
   let playSeq = 0;
   let currentBlobUrl = null;
+  let activeSeedArtist = null;
 
   audio.addEventListener('play', () => {
     window.__ARSOUND_WAVE_PLAYING__ = true;
@@ -45,7 +46,7 @@
 
   window.__ARSOUND_PAUSE_WAVE__ = () => audio.pause();
 
-  window.__ARSOUND_OPEN_WAVE__ = async function (ctx, seedTrackUrl = null) {
+  window.__ARSOUND_OPEN_WAVE__ = async function (ctx, seedTrackUrl = null, seedArtist = null) {
     const { rpc, showToast, updateProgressPill, getSettings, setSettings, openSettings } = ctx;
     if (modalEl) modalEl.remove();
 
@@ -91,6 +92,11 @@
               <button class="as-mv-src-btn" data-src="soundcloud"><span class="as-mv-dot"></span>SoundCloud</button>
               <button class="as-mv-src-btn" data-src="lastfm"><span class="as-mv-dot"></span>Last.fm</button>
               <button class="as-mv-src-btn" data-src="deezer"><span class="as-mv-dot"></span>Deezer</button>
+            </div>
+            <div class="as-mv-artist-row">
+              <input id="as-mv-artist-inp" type="text" class="as-input" placeholder="Волна по исполнителю (напр. wifiskeleton)...">
+              <button id="as-mv-artist-go" class="arsound-btn" type="button">Запустить</button>
+              <button id="as-mv-artist-clear" class="arsound-icon-btn" type="button" title="Сбросить на общую волну" style="display:none;width:30px;height:30px;font-size:13px;">✕</button>
             </div>
           </div>
 
@@ -356,11 +362,15 @@
         const batch = await rpc('ARSOUND_BUILD_WAVE', {
           seedTrackUrl: seedUrl,
           currentTrackUrl: curLink,
+          seedArtist: activeSeedArtist,
           count: 15,
           alreadyQueuedIds: waveTracks.map((t) => t.id),
         });
         waveTracks = [...waveTracks, ...batch];
-        if (lt) lt.textContent = 'Очередь волны';
+        if (lt) {
+          const aLabel = activeSeedArtist?.name || (typeof activeSeedArtist === 'string' ? activeSeedArtist : '');
+          lt.textContent = aLabel ? `Волна по артисту: ${aLabel}` : 'Очередь волны';
+        }
         renderList();
         if (autoPlay && waveTracks.length && (waveIndex === -1 || audio.paused)) {
           playIdx(waveIndex === -1 ? 0 : waveIndex);
@@ -369,6 +379,43 @@
         if (sub) sub.textContent = err.message;
       }
     }
+
+    const artistInp = modal.querySelector('#as-mv-artist-inp');
+    const artistGo = modal.querySelector('#as-mv-artist-go');
+    const artistClear = modal.querySelector('#as-mv-artist-clear');
+
+    const syncArtistUi = () => {
+      const label = activeSeedArtist?.name || (typeof activeSeedArtist === 'string' ? activeSeedArtist : '');
+      if (label) {
+        artistInp.value = label;
+        artistClear.style.display = 'inline-flex';
+      } else {
+        artistInp.value = '';
+        artistClear.style.display = 'none';
+      }
+    };
+
+    const startArtistWave = async (artistSeed) => {
+      activeSeedArtist = artistSeed;
+      syncArtistUi();
+      waveTracks = [];
+      waveIndex = -1;
+      audio.pause();
+      renderList();
+      await loadBatch(null, true);
+    };
+
+    artistGo.addEventListener('click', () => {
+      const val = artistInp.value.trim();
+      if (val) startArtistWave({ name: val });
+    });
+    artistInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const val = artistInp.value.trim();
+        if (val) startArtistWave({ name: val });
+      }
+    });
+    artistClear.addEventListener('click', () => startArtistWave(null));
 
     modal.querySelector('#as-mv-play').addEventListener('click', () => {
       if (!waveTracks.length) {
@@ -430,15 +477,22 @@
       });
     });
 
-    if (seedTrackUrl) {
+    if (seedArtist) {
+      await startArtistWave(seedArtist);
+    } else if (seedTrackUrl) {
+      activeSeedArtist = null;
+      syncArtistUi();
       waveTracks = [];
       waveIndex = -1;
       await loadBatch(seedTrackUrl, true);
     } else if (waveTracks.length) {
-      modal.querySelector('#as-mv-list-title').textContent = 'Очередь волны';
+      syncArtistUi();
+      const aLabel = activeSeedArtist?.name || (typeof activeSeedArtist === 'string' ? activeSeedArtist : '');
+      modal.querySelector('#as-mv-list-title').textContent = aLabel ? `Волна по артисту: ${aLabel}` : 'Очередь волны';
       renderList();
       updatePlayBtn();
     } else {
+      syncArtistUi();
       // Load "В прошлый раз" if stored
       const st = await rpc('ARSOUND_GET_STATE');
       if (st.lastWave?.length) {

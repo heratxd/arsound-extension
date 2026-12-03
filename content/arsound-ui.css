@@ -318,6 +318,18 @@
   box-shadow: none;
 }
 
+.as-mv-artist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.as-mv-artist-row .as-input {
+  flex: 1;
+  min-width: 0;
+}
+
 .as-mv-list-title {
   font-size: 15px;
   font-weight: 700;
