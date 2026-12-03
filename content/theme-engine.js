@@ -102,8 +102,8 @@
 
   const PLAYERBAR_NORMALIZE_CSS = `
     html body .playControls .playControls__soundBadge {
-      width: clamp(328px, 31vw, 430px) !important;
-      max-width: 45vw !important;
+      width: clamp(360px, 33vw, 460px) !important;
+      max-width: 48vw !important;
     }
     html body .playControls .playbackSoundBadge__actions {
       display: flex !important;

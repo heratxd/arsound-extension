@@ -74,6 +74,7 @@
       currentDislikedIds = msg.payload.dislikedIds || [];
       window.__ARSOUND_APPLY_THEME__?.(currentSettings);
       postToPage('ARSOUND_SYNC_STATE', msg.payload);
+      syncFxButtonState();
     } else if (msg?.type === 'ARSOUND_PAUSE_PLAYBACK') {
       postToPage('ARSOUND_PAUSE_PLAYBACK');
       window.__ARSOUND_PAUSE_WAVE__?.();
@@ -957,9 +958,113 @@
   }
 
   const MI_HEART_BROKEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16.5 3c-.96 0-1.9.25-2.73.69L12 9h3l-3 10 1-9h-3l1.54-5.39C10.47 3.61 9.01 3 7.5 3 4.42 3 2 5.42 2 8.5c0 4.13 4.16 7.18 10 12.5 5.47-4.94 10-8.26 10-12.5C22 5.42 19.58 3 16.5 3z"/></svg>';
+  const MI_SPEED = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>';
   const MI_LYRICS = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M14 9c0-2.04 1.24-3.79 3-4.57V4c0-1.1-.9-2-2-2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h9c1.1 0 2-.9 2-2v-2.42c-1.76-.78-3-2.53-3-4.58zm-8 5v-2h3v2H6zm0-3V9h7v2H6zm0-3V6h7v2H6zm14-1.82c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V3h2V1h-4v5.18z"/></svg>';
   const MI_DOWNLOAD = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>';
   const MI_WAVE = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/></svg>';
+
+  let fxPopoverEl = null;
+
+  function isFxActive(s = currentSettings) {
+    if (!s) return false;
+    return (s.versionSpeed && s.versionSpeed !== 'normal') || Number(s.reverbLevel || 0) > 0 || Number(s.bassBoostLevel || 0) > 0;
+  }
+
+  function syncFxButtonState() {
+    const active = isFxActive();
+    document.querySelectorAll('.arsound-player-fx').forEach((btn) => {
+      btn.classList.toggle('sc-button-selected', active);
+    });
+  }
+
+  async function saveFxPatch(patch) {
+    const next = await rpc('ARSOUND_UPDATE_SETTINGS', patch);
+    currentSettings = next;
+    window.__ARSOUND_APPLY_THEME__?.(next);
+    postToPage('ARSOUND_SYNC_STATE', { settings: next, dislikedIds: currentDislikedIds });
+    syncFxButtonState();
+    return next;
+  }
+
+  function toggleFxPopover() {
+    if (fxPopoverEl && document.contains(fxPopoverEl)) {
+      fxPopoverEl.remove();
+      fxPopoverEl = null;
+      return;
+    }
+    const pop = document.createElement('div');
+    pop.id = 'arsound-fx-popover';
+    pop.className = 'arsound-fx-popover';
+
+    const render = () => {
+      const s = currentSettings || {};
+      const spd = s.versionSpeed || 'normal';
+      const rev = Number(s.reverbLevel || 0);
+      const bass = Number(s.bassBoostLevel || 0);
+      const sup = Number(s.speedUpPercent || 125);
+      const slp = Number(s.slowedPercent || 85);
+      pop.innerHTML = `
+        <div class="as-fx-head">
+          <span>Версия трека и эффекты</span>
+          <button type="button" class="arsound-icon-btn as-fx-close" style="width:24px;height:24px;font-size:12px;">✕</button>
+        </div>
+        <div class="as-fx-label">Скорость и тон</div>
+        <div class="as-fx-row">
+          <button type="button" class="as-theme-chip${spd === 'slowed' ? ' active' : ''}" data-spd="slowed">Slowed</button>
+          <button type="button" class="as-theme-chip${spd === 'normal' ? ' active' : ''}" data-spd="normal">Обычная</button>
+          <button type="button" class="as-theme-chip${spd === 'speed_up' ? ' active' : ''}" data-spd="speed_up">Speed up</button>
+        </div>
+        ${spd !== 'normal' ? `
+          <div class="as-fx-row" style="margin-top:4px;">
+            ${(spd === 'speed_up' ? [115, 120, 125, 130, 140] : [75, 80, 85, 90])
+              .map((p) => `<button type="button" class="as-theme-chip${(spd === 'speed_up' ? sup : slp) === p ? ' active' : ''}" data-pct="${p}">${(p / 100).toFixed(2)}x</button>`)
+              .join('')}
+          </div>
+        ` : ''}
+        <div class="as-fx-label">Bass boost</div>
+        <div class="as-fx-row">
+          ${['Выкл', 'Слабый', 'Средний', 'Сильный'].map((t, i) => `<button type="button" class="as-theme-chip${bass === i ? ' active' : ''}" data-bass="${i}">${t}</button>`).join('')}
+        </div>
+        <div class="as-fx-label">Reverb</div>
+        <div class="as-fx-row">
+          ${['Выкл', 'Слабый', 'Средний', 'Сильный'].map((t, i) => `<button type="button" class="as-theme-chip${rev === i ? ' active' : ''}" data-rev="${i}">${t}</button>`).join('')}
+        </div>
+      `;
+      pop.querySelector('.as-fx-close').addEventListener('click', () => {
+        pop.remove();
+        fxPopoverEl = null;
+      });
+      pop.querySelectorAll('[data-spd]').forEach((b) => b.addEventListener('click', async () => {
+        await saveFxPatch({ versionSpeed: b.dataset.spd });
+        render();
+      }));
+      pop.querySelectorAll('[data-pct]').forEach((b) => b.addEventListener('click', async () => {
+        const key = (currentSettings?.versionSpeed || 'normal') === 'speed_up' ? 'speedUpPercent' : 'slowedPercent';
+        await saveFxPatch({ [key]: Number(b.dataset.pct) });
+        render();
+      }));
+      pop.querySelectorAll('[data-bass]').forEach((b) => b.addEventListener('click', async () => {
+        await saveFxPatch({ bassBoostLevel: Number(b.dataset.bass) });
+        render();
+      }));
+      pop.querySelectorAll('[data-rev]').forEach((b) => b.addEventListener('click', async () => {
+        await saveFxPatch({ reverbLevel: Number(b.dataset.rev) });
+        render();
+      }));
+    };
+
+    render();
+    (document.querySelector('.playControls__wrapper') || document.body).appendChild(pop);
+    fxPopoverEl = pop;
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!fxPopoverEl) return;
+    if (!e.target.closest('#arsound-fx-popover') && !e.target.closest('.arsound-player-fx')) {
+      fxPopoverEl.remove();
+      fxPopoverEl = null;
+    }
+  });
 
   function injectPlaybackBadgeButtons() {
     const actions = document.querySelector('.playbackSoundBadge__actions');
@@ -973,6 +1078,18 @@
       dis.innerHTML = `<div>${MI_HEART_BROKEN}</div>`;
       dis.addEventListener('click', handleDislikeCurrent);
       actions.appendChild(dis);
+    }
+
+    if (!actions.querySelector('.arsound-player-fx')) {
+      const fx = document.createElement('button');
+      fx.type = 'button';
+      fx.className = `sc-button-secondary sc-mr-1x sc-button sc-button-small sc-button-icon sc-button-responsive arsound-player-fx${isFxActive() ? ' sc-button-selected' : ''}`;
+      fx.title = 'Версии трека: Speed up, Slowed, Bass boost, Reverb';
+      fx.innerHTML = `<div>${MI_SPEED}</div>`;
+      fx.addEventListener('click', toggleFxPopover);
+      actions.appendChild(fx);
+    } else {
+      syncFxButtonState();
     }
 
     if (currentSettings?.lyricsEnabled !== false && !actions.querySelector('.arsound-player-lyrics')) {

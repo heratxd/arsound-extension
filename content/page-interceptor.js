@@ -30,32 +30,49 @@
     window.postMessage({ source: 'arsound-page', type, payload }, '*');
   }
 
-  // --- Audio DSP (Preamp + Bass Boost + 10-band EQ + Reverb + Limiter + Vinyl Speed/Pitch) ---
+  // --- Audio DSP (Preamp + 2-stage Bass Boost + 10-band EQ + Damped Hall Reverb + Limiter + Vinyl Speed/Pitch) ---
   const EQ_FREQS = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   let ac = null;
   let preampNode = null;
+  let subBassNode = null;
   let bassNode = null;
   let eqFilters = [];
   let dryGain = null;
   let wetGain = null;
+  let reverbTone = null;
   let convolver = null;
   let compressor = null;
   const attachedMedia = new WeakSet();
   const knownMediaElements = new Set();
+  const rateGuardedMedia = new WeakSet();
+  let currentTargetRate = 1.0;
+  let applyingRate = false;
 
   function getAllMedia() {
     document.querySelectorAll('audio, video').forEach((el) => knownMediaElements.add(el));
     return [...knownMediaElements];
   }
 
-  function buildImpulseResponse(ctx, seconds = 2.2, decay = 2.6) {
+  function resumeAudioContext() {
+    if (ac && ac.state === 'suspended') {
+      ac.resume().catch(() => {});
+    }
+  }
+
+  ['pointerdown', 'keydown', 'click'].forEach((evt) => {
+    window.addEventListener(evt, resumeAudioContext, { capture: true, passive: true });
+  });
+
+  function buildImpulseResponse(ctx, seconds = 2.6, decay = 2.2) {
     const rate = ctx.sampleRate;
     const length = Math.floor(rate * seconds);
     const impulse = ctx.createBuffer(2, length, rate);
+    const preDelay = Math.floor(rate * 0.018);
     for (let ch = 0; ch < 2; ch++) {
       const data = impulse.getChannelData(ch);
-      for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      for (let i = preDelay; i < length; i++) {
+        const env = Math.pow(1 - (i - preDelay) / (length - preDelay), decay);
+        data[i] = (Math.random() * 2 - 1) * env;
       }
     }
     return impulse;
@@ -67,6 +84,13 @@
     if (!AC) return false;
     ac = new AC();
     preampNode = ac.createGain();
+
+    subBassNode = ac.createBiquadFilter();
+    subBassNode.type = 'peaking';
+    subBassNode.frequency.value = 55;
+    subBassNode.Q.value = 0.85;
+    subBassNode.gain.value = 0;
+
     bassNode = ac.createBiquadFilter();
     bassNode.type = 'lowshelf';
     bassNode.frequency.value = 110;
@@ -83,17 +107,23 @@
 
     dryGain = ac.createGain();
     wetGain = ac.createGain();
+    reverbTone = ac.createBiquadFilter();
+    reverbTone.type = 'lowpass';
+    reverbTone.frequency.value = 5200;
+    reverbTone.Q.value = 0.7;
+
     convolver = ac.createConvolver();
     convolver.buffer = buildImpulseResponse(ac);
 
     compressor = ac.createDynamicsCompressor();
-    compressor.threshold.value = -1.5;
-    compressor.knee.value = 6;
-    compressor.ratio.value = 12;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.15;
+    compressor.threshold.value = -4;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 6;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.18;
 
-    preampNode.connect(bassNode);
+    preampNode.connect(subBassNode);
+    subBassNode.connect(bassNode);
     bassNode.connect(eqFilters[0]);
     for (let i = 0; i < eqFilters.length - 1; i++) {
       eqFilters[i].connect(eqFilters[i + 1]);
@@ -101,11 +131,43 @@
     const lastEq = eqFilters[eqFilters.length - 1];
     lastEq.connect(dryGain);
     lastEq.connect(convolver);
-    convolver.connect(wetGain);
+    convolver.connect(reverbTone);
+    reverbTone.connect(wetGain);
     dryGain.connect(compressor);
     wetGain.connect(compressor);
     compressor.connect(ac.destination);
     return true;
+  }
+
+  function applyMediaRate(el, rate) {
+    if (!el) return;
+    applyingRate = true;
+    try {
+      const pitchKeep = rate === 1.0;
+      if ('preservesPitch' in el && el.preservesPitch !== pitchKeep) el.preservesPitch = pitchKeep;
+      if ('mozPreservesPitch' in el && el.mozPreservesPitch !== pitchKeep) el.mozPreservesPitch = pitchKeep;
+      if ('webkitPreservesPitch' in el && el.webkitPreservesPitch !== pitchKeep) el.webkitPreservesPitch = pitchKeep;
+      if (Math.abs((el.playbackRate || 1) - rate) > 0.001) {
+        el.playbackRate = rate;
+      }
+      if ('defaultPlaybackRate' in el && Math.abs((el.defaultPlaybackRate || 1) - rate) > 0.001) {
+        el.defaultPlaybackRate = rate;
+      }
+    } finally {
+      applyingRate = false;
+    }
+  }
+
+  function guardMediaRate(el) {
+    if (!el || rateGuardedMedia.has(el)) return;
+    rateGuardedMedia.add(el);
+    const enforce = () => {
+      if (!applyingRate) applyMediaRate(el, currentTargetRate);
+    };
+    el.addEventListener('ratechange', enforce);
+    el.addEventListener('loadedmetadata', enforce);
+    el.addEventListener('canplay', enforce);
+    el.addEventListener('playing', enforce);
   }
 
   function needsDsp(s) {
@@ -116,6 +178,15 @@
       Number(s.bassBoostLevel || 0) > 0 ||
       s.loudnessNormalization
     );
+  }
+
+  function smoothParam(param, val) {
+    if (!param || !ac) return;
+    try {
+      param.setTargetAtTime(val, ac.currentTime, 0.02);
+    } catch {
+      param.value = val;
+    }
   }
 
   function applyAudioParams() {
@@ -131,45 +202,53 @@
       rate = 1.0;
     }
 
+    currentTargetRate = rate;
     getAllMedia().forEach((el) => {
-      el.playbackRate = rate;
-      if ('preservesPitch' in el) el.preservesPitch = rate === 1.0;
-      if ('mozPreservesPitch' in el) el.mozPreservesPitch = rate === 1.0;
-      if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = rate === 1.0;
+      guardMediaRate(el);
+      applyMediaRate(el, rate);
     });
 
     if (!needsDsp(s) && !ac) return;
     if (!ensureAudioChain()) return;
+    resumeAudioContext();
 
-    const preampDb = Number(s.eqPreampDb || 0) + (s.loudnessNormalization ? 2.5 : 0);
-    preampNode.gain.value = Math.pow(10, preampDb / 20);
+    const bassIdx = Math.max(0, Math.min(3, Number(s.bassBoostLevel || 0)));
+    const subBassLevels = [0, 4.0, 7.5, 11.0];
+    const shelfBassLevels = [0, 5.0, 9.0, 13.0];
+    const bassHeadroom = [0, -1.5, -3.0, -4.5][bassIdx];
 
-    const bassLevels = [0, 3.5, 6.5, 9.5];
-    bassNode.gain.value = bassLevels[Number(s.bassBoostLevel || 0)] || 0;
+    const preampDb = Number(s.eqPreampDb || 0) + (s.loudnessNormalization ? 2.5 : 0) + bassHeadroom;
+    smoothParam(preampNode.gain, Math.pow(10, preampDb / 20));
+    smoothParam(subBassNode.gain, subBassLevels[bassIdx]);
+    smoothParam(bassNode.gain, shelfBassLevels[bassIdx]);
 
     const bands = Array.isArray(s.eqBands) ? s.eqBands : [];
     eqFilters.forEach((f, i) => {
-      f.gain.value = s.eqEnabled ? Number(bands[i] || 0) : 0;
+      smoothParam(f.gain, s.eqEnabled ? Number(bands[i] || 0) : 0);
     });
 
-    const wetLevels = [0, 0.16, 0.34, 0.56];
-    const wet = wetLevels[Number(s.reverbLevel || 0)] || 0;
-    dryGain.gain.value = 1 - wet * 0.35;
-    wetGain.gain.value = wet;
+    const revIdx = Math.max(0, Math.min(3, Number(s.reverbLevel || 0)));
+    const wetLevels = [0, 0.34, 0.62, 0.92];
+    const dryLevels = [1, 0.92, 0.82, 0.72];
+    smoothParam(dryGain.gain, dryLevels[revIdx]);
+    smoothParam(wetGain.gain, wetLevels[revIdx]);
   }
 
   function attachDsp(el) {
     if (!needsDsp(state.settings) || attachedMedia.has(el)) return;
     try {
       if (!ensureAudioChain()) return;
-      if (ac.state === 'suspended') ac.resume().catch(() => {});
-      if (!el.crossOrigin) el.crossOrigin = 'anonymous';
+      resumeAudioContext();
+      const srcUrl = el.currentSrc || el.src || '';
+      if (srcUrl && !srcUrl.startsWith('blob:') && !srcUrl.startsWith('data:') && !el.crossOrigin) {
+        el.crossOrigin = 'anonymous';
+      }
       const src = ac.createMediaElementSource(el);
       src.connect(preampNode);
       attachedMedia.add(el);
       applyAudioParams();
     } catch {
-      // Cross-origin stream fallback: leave native playback untouched
+      // Cross-origin or already-captured stream fallback
     }
   }
 
@@ -209,9 +288,25 @@
     });
   }
 
+  const OrigAudio = window.Audio;
+  if (typeof OrigAudio === 'function') {
+    window.Audio = function (...args) {
+      const el = new OrigAudio(...args);
+      knownMediaElements.add(el);
+      guardMediaRate(el);
+      hookMediaClock(el);
+      if (!el.crossOrigin && (!args[0] || !String(args[0]).startsWith('blob:'))) {
+        el.crossOrigin = 'anonymous';
+      }
+      return el;
+    };
+    window.Audio.prototype = OrigAudio.prototype;
+  }
+
   const origPlay = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
     knownMediaElements.add(this);
+    guardMediaRate(this);
     hookMediaClock(this);
     applyAudioParams();
     if (needsDsp(state.settings)) attachDsp(this);
