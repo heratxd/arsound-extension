@@ -613,6 +613,25 @@ function decodeBase64Utf8(b64) {
   return new TextDecoder('utf-8').decode(bytes);
 }
 
+function isTitleSimilar(a, b) {
+  const norm = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[\[(][^\])]*[\])]/g, ' ')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const na = norm(a);
+  const nb = norm(b);
+  if (!na || !nb) return false;
+  if (na === nb || na.includes(nb) || nb.includes(na)) return true;
+  const wa = new Set(na.split(/\s+/).filter((w) => w.length > 1));
+  const wb = new Set(nb.split(/\s+/).filter((w) => w.length > 1));
+  if (!wa.size || !wb.size) return false;
+  let hits = 0;
+  for (const w of wa) if (wb.has(w)) hits++;
+  return hits >= Math.ceil(Math.min(wa.size, wb.size) * 0.7);
+}
+
 async function fetchKugouLyrics({ artist, title, durationSec }) {
   const q = `${artist} ${title}`.trim();
   if (!q) return null;
@@ -623,9 +642,12 @@ async function fetchKugouLyrics({ artist, title, durationSec }) {
   const list = sJson?.data?.info || [];
   if (!list.length) return null;
 
-  const picked = list.find((it) => isArtistSimilar(artist, it.singername) && (!durationSec || Math.abs((it.duration || 0) - durationSec) <= 15))
-    || list.find((it) => isArtistSimilar(artist, it.singername))
-    || list[0];
+  const picked = list.find(
+    (it) =>
+      isArtistSimilar(artist, it.singername) &&
+      isTitleSimilar(title, it.songname) &&
+      (!durationSec || !it.duration || Math.abs(it.duration - durationSec) <= 20)
+  );
   if (!picked?.hash) return null;
 
   const cUrl = `https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=&duration=${Math.round((durationSec || picked.duration || 0) * 1000)}&hash=${picked.hash}`;
@@ -656,6 +678,29 @@ async function fetchKugouLyrics({ artist, title, durationSec }) {
   };
 }
 
+function stripBalancedDivAttr(html, attrFragment) {
+  let out = html;
+  const openRe = new RegExp(`<div[^>]*${attrFragment}[^>]*>`, 'i');
+  let m;
+  while ((m = openRe.exec(out))) {
+    let depth = 1;
+    let end = out.length;
+    const tagRe = /<(\/?)div\b[^>]*>/gi;
+    tagRe.lastIndex = m.index + m[0].length;
+    let t;
+    while ((t = tagRe.exec(out))) {
+      if (t[1] === '/') depth--;
+      else depth++;
+      if (depth === 0) {
+        end = t.index + t[0].length;
+        break;
+      }
+    }
+    out = out.slice(0, m.index) + out.slice(end);
+  }
+  return out;
+}
+
 function extractGeniusContainers(html) {
   const parts = [];
   const openRe = /<div[^>]*data-lyrics-container="true"[^>]*>/gi;
@@ -676,7 +721,7 @@ function extractGeniusContainers(html) {
       }
     }
     let chunk = html.slice(start, end);
-    chunk = chunk.replace(/<div[^>]*data-exclude-from-selection="true"[^>]*>[\s\S]*?<\/div>/gi, '');
+    chunk = stripBalancedDivAttr(chunk, 'data-exclude-from-selection="true"');
     chunk = chunk.replace(/<br\s*\/?>/gi, '\n');
     chunk = chunk.replace(/<\/(p|div|li)>/gi, '\n');
     chunk = chunk.replace(/<[^>]+>/g, '');
@@ -695,8 +740,11 @@ async function fetchGeniusLyrics({ artist, title }) {
   const hits = sJson?.response?.sections?.[0]?.hits || [];
   if (!hits.length) return null;
 
-  const picked = hits.find((h) => isArtistSimilar(artist, h.result?.primary_artist?.name || h.result?.artist_names))
-    || hits[0];
+  const picked = hits.find(
+    (h) =>
+      isTitleSimilar(title, h.result?.title) &&
+      (!artist || isArtistSimilar(artist, h.result?.primary_artist?.name || h.result?.artist_names))
+  );
   const songUrl = picked?.result?.url;
   if (!songUrl) return null;
 
