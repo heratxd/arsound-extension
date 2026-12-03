@@ -527,6 +527,8 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
   }
 
   if (!record?.syncedLyrics) {
+    const targetTitle = clean.title || rawTitle;
+    const targetArtist = clean.artist || rawArtist;
     const queries = [`${clean.artist} ${clean.title}`.trim(), clean.title].filter(Boolean);
     for (const q of queries) {
       const searchUrl = new URL('https://lrclib.net/api/search');
@@ -536,13 +538,18 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
         if (!res.ok) continue;
         const list = await res.json();
         if (Array.isArray(list) && list.length) {
-          const syncedHit = list.find((r) => r.syncedLyrics && isArtistSimilar(clean.artist || rawArtist, r.artistName))
-            || list.find((r) => r.syncedLyrics);
+          const isMatch = (r) =>
+            isTitleSimilar(targetTitle, r.trackName) &&
+            (!targetArtist || isArtistSimilar(targetArtist, r.artistName));
+          const syncedHit = list.find((r) => r.syncedLyrics && isMatch(r));
           if (syncedHit) {
             record = syncedHit;
             break;
           }
-          if (!record) record = list[0];
+          if (!record) {
+            const plainHit = list.find((r) => r.plainLyrics && isMatch(r));
+            if (plainHit) record = plainHit;
+          }
         }
       } catch {}
     }
