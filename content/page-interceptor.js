@@ -313,34 +313,60 @@
     return origPlay.apply(this, arguments);
   };
 
-  let cachedPlayManager = null;
+  let cachedSoundCloudPlayer = null;
 
-  function findSoundCloudPlayManager() {
-    if (cachedPlayManager && typeof cachedPlayManager.playTracks === 'function') {
-      return cachedPlayManager;
-    }
+  function findSoundCloudPlayer() {
+    if (cachedSoundCloudPlayer) return cachedSoundCloudPlayer;
+
     const scanRequire = (req) => {
       const cache = req?.c;
       if (!cache) return null;
+      let webiManager = null;
+      let v2Manager = null;
+      let SoundModel = null;
+
       for (const mod of Object.values(cache)) {
         const exp = mod?.exports;
         if (!exp) continue;
-        const cands = [exp, exp.default, exp.f];
+        const cands = [exp, exp.default, exp.f, exp.a];
         if (typeof exp === 'object') {
           try {
             for (const v of Object.values(exp)) cands.push(v);
           } catch {}
         }
         for (const cand of cands) {
+          if (!cand) continue;
           if (
-            cand &&
+            !webiManager &&
             typeof cand.playTracks === 'function' &&
             (typeof cand.pause === 'function' || typeof cand.play === 'function')
           ) {
-            return cand;
+            webiManager = cand;
+          }
+          if (
+            !v2Manager &&
+            typeof cand.playSource === 'function' &&
+            typeof cand.replaceQueue === 'function' &&
+            typeof cand.createExplicitQueueItem === 'function' &&
+            typeof cand.playCurrent === 'function'
+          ) {
+            v2Manager = cand;
+          }
+          if (
+            !SoundModel &&
+            typeof cand === 'function' &&
+            typeof cand.getInstance === 'function' &&
+            cand.prototype &&
+            typeof cand.prototype.getQueueMetadataAt === 'function' &&
+            typeof cand.prototype.getUrn === 'function'
+          ) {
+            SoundModel = cand;
           }
         }
       }
+
+      if (v2Manager && SoundModel) return { mode: 'v2', playManager: v2Manager, SoundModel };
+      if (webiManager) return { mode: 'webi', playManager: webiManager };
       return null;
     };
 
@@ -360,7 +386,7 @@
         } catch {}
       }
       if (found) {
-        cachedPlayManager = found;
+        cachedSoundCloudPlayer = found;
         return found;
       }
     }
@@ -396,10 +422,39 @@
     } else if (type === 'ARSOUND_WAVE_PLAY_NATIVE') {
       let ok = false;
       try {
-        const pm = findSoundCloudPlayManager();
-        if (pm && Array.isArray(payload?.tracks) && payload.tracks.length) {
-          await pm.playTracks(payload.tracks, payload.startUrn);
-          ok = true;
+        const player = findSoundCloudPlayer();
+        if (player && Array.isArray(payload?.tracks) && payload.tracks.length) {
+          if (player.mode === 'webi') {
+            await player.playManager.playTracks(payload.tracks, payload.startUrn);
+            ok = true;
+          } else if (player.mode === 'v2') {
+            const { playManager, SoundModel } = player;
+            const queueItems = [];
+            let startIdx = 0;
+            payload.tracks.forEach((rawTrack, i) => {
+              const idNum = Number(rawTrack?.id);
+              if (!Number.isFinite(idNum)) return;
+              const sound = new SoundModel({ ...rawTrack, id: idNum });
+              const meta = typeof sound.getQueueMetadataAt === 'function' ? sound.getQueueMetadataAt(0) : null;
+              const item = playManager.createExplicitQueueItem(sound, sound, {
+                restoreUrl: undefined,
+                sourceInfo: (meta && meta.sourceInfo) || { type: 'arsound-wave' },
+                layoutInfo: {}
+              });
+              if (item) {
+                if (rawTrack.urn === payload.startUrn) startIdx = queueItems.length;
+                queueItems.push(item);
+              }
+            });
+            if (queueItems.length) {
+              try { playManager.pauseCurrent({ seek: 0 }); } catch {}
+              playManager.replaceQueue(queueItems, startIdx);
+              if (typeof playManager.isPlaying !== 'function' || !playManager.isPlaying()) {
+                try { playManager.playCurrent(); } catch {}
+              }
+              ok = true;
+            }
+          }
         }
       } catch {}
       postToBridge('ARSOUND_WAVE_NATIVE_RESULT', { reqId: payload?.reqId, ok });

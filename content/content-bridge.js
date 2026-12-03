@@ -261,12 +261,61 @@
     return parseTimeSec(raw);
   }
 
-  // Local Stats tracker (>=30s or >=50% short track, supports replays) + Monet dynamic artwork update
+  // Local Stats tracker (>=30s or >=50% short track, supports replays & background tabs) + Monet dynamic artwork update
   let lastTrackedKey = null;
   let trackedThisPlay = false;
   let activeListenSec = 0;
   let maxPassedSeen = 0;
+  let lastStatsTickMs = 0;
   let lastMonetArt = '';
+
+  function checkListenStats() {
+    const info = getPlayingTrackInfo();
+    const isPlayingUi = Boolean(document.querySelector('.playControl.playing')) || (!mediaClock.paused && performance.now() - mediaClock.atMs < 4500);
+    if (!info || !isPlayingUi) {
+      lastStatsTickMs = 0;
+      return;
+    }
+    const cleanUrl = info.url.split(/[?#]/)[0];
+    if (cleanUrl !== lastTrackedKey) {
+      lastTrackedKey = cleanUrl;
+      trackedThisPlay = false;
+      activeListenSec = 0;
+      maxPassedSeen = 0;
+      lastStatsTickMs = Date.now();
+    }
+    const now = Date.now();
+    const dtSec = lastStatsTickMs > 0 ? Math.min(120, Math.max(0, (now - lastStatsTickMs) / 1000)) : 0;
+    lastStatsTickMs = now;
+
+    const passed = mediaClock.url && info.url === mediaClock.url && mediaClock.atMs > 0 && performance.now() - mediaClock.atMs < 4500
+      ? mediaClock.timeSec
+      : getCurrentTimeSec();
+    const total = getTotalTimeSec();
+
+    // Detect track replay / restart
+    if (trackedThisPlay && passed < 6 && maxPassedSeen >= 15) {
+      trackedThisPlay = false;
+      activeListenSec = 0;
+      maxPassedSeen = 0;
+    }
+    if (passed > maxPassedSeen) maxPassedSeen = passed;
+    activeListenSec += dtSec;
+
+    if (trackedThisPlay) return;
+    const hitStandard = activeListenSec >= 26 || (passed >= 30 && activeListenSec >= 4);
+    const hitShort = total > 0 && total < 60 && (activeListenSec >= total * 0.5 || (passed >= total * 0.5 && activeListenSec >= 4));
+    if (hitStandard || hitShort) {
+      trackedThisPlay = true;
+      rpc('ARSOUND_RECORD_LISTEN', {
+        url: cleanUrl,
+        title: info.title,
+        artist: info.artist,
+        durationMs: (total || 180) * 1000,
+      }).catch(() => {});
+    }
+  }
+
   setInterval(() => {
     if (currentSettings?.theme === 'monet') {
       const art = document.querySelector('.playbackSoundBadge__avatar span')?.style?.backgroundImage || '';
@@ -282,40 +331,7 @@
         loadLyricsForCurrentTrack();
       }
     }
-    if (!info || !document.querySelector('.playControl.playing')) return;
-    const cleanUrl = info.url.split(/[?#]/)[0];
-    if (cleanUrl !== lastTrackedKey) {
-      lastTrackedKey = cleanUrl;
-      trackedThisPlay = false;
-      activeListenSec = 0;
-      maxPassedSeen = 0;
-    }
-    const passed = mediaClock.url && info.url === mediaClock.url && mediaClock.atMs > 0 && performance.now() - mediaClock.atMs < 4500
-      ? mediaClock.timeSec
-      : getCurrentTimeSec();
-    const total = getTotalTimeSec();
-
-    // Detect track replay / restart
-    if (trackedThisPlay && passed < 6 && maxPassedSeen >= 15) {
-      trackedThisPlay = false;
-      activeListenSec = 0;
-      maxPassedSeen = 0;
-    }
-    if (passed > maxPassedSeen) maxPassedSeen = passed;
-    activeListenSec += 2;
-
-    if (trackedThisPlay) return;
-    const hitStandard = activeListenSec >= 26 || (passed >= 30 && activeListenSec >= 8);
-    const hitShort = total > 0 && total < 60 && (activeListenSec >= total * 0.5 || passed >= total * 0.5);
-    if (hitStandard || hitShort) {
-      trackedThisPlay = true;
-      rpc('ARSOUND_RECORD_LISTEN', {
-        url: cleanUrl,
-        title: info.title,
-        artist: info.artist,
-        durationMs: (total || 180) * 1000,
-      }).catch(() => {});
-    }
+    checkListenStats();
   }, 2000);
 
   let lyricsDrawerEl = null;
@@ -336,6 +352,9 @@
     mediaClock.paused = Boolean(data.paused);
     mediaClock.rate = Number(data.rate || 1);
     mediaClock.url = info?.url || '';
+    if (!mediaClock.paused) {
+      checkListenStats();
+    }
   }
 
   function getSmoothTimeSec() {
