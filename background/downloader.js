@@ -16,7 +16,7 @@ export function formatTrackFilename(track, extension) {
   return `${sanitizeFilename(`${artist} - ${title}`)}.${extension}`;
 }
 
-function isDrmTranscoding(t) {
+export function isDrmTranscoding(t) {
   const preset = String(t.preset || '').toLowerCase();
   const proto = String(t.format?.protocol || '').toLowerCase();
   return (
@@ -58,7 +58,7 @@ function pickBestTranscoding(track, preferProgressive = true) {
   return { status: 'ok', transcoding: progressive[0] };
 }
 
-function uint8ToBase64(bytes) {
+export function uint8ToBase64(bytes) {
   let binary = '';
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -152,7 +152,7 @@ async function fetchHlsMediaPlaylist(url, depth = 0) {
   return { initUrl, segments };
 }
 
-async function downloadHlsAsBytes(m3u8Url, onProgress) {
+export async function downloadHlsAsBytes(m3u8Url, onProgress) {
   const { initUrl, segments } = await fetchHlsMediaPlaylist(m3u8Url);
   if (!segments.length) throw new Error('HLS плейлист пуст');
 

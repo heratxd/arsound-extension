@@ -1,4 +1,4 @@
-import { storageGet, storageSet } from '../shared/browser-compat.js';
+import { ext, storageGet, storageSet } from '../shared/browser-compat.js';
 import { STORAGE_KEYS } from '../shared/settings.js';
 
 const API_V2 = 'https://api-v2.soundcloud.com';
@@ -12,9 +12,18 @@ let memoryAuth = {
 };
 
 export async function loadAuth() {
-  if (memoryAuth.clientId) return memoryAuth;
-  const { [STORAGE_KEYS.SC_AUTH]: saved } = await storageGet(STORAGE_KEYS.SC_AUTH);
-  if (saved) memoryAuth = { ...memoryAuth, ...saved };
+  if (!memoryAuth.clientId) {
+    const { [STORAGE_KEYS.SC_AUTH]: saved } = await storageGet(STORAGE_KEYS.SC_AUTH);
+    if (saved) memoryAuth = { ...memoryAuth, ...saved };
+  }
+  if (!memoryAuth.oauthToken && ext.cookies?.get) {
+    try {
+      const ck = await ext.cookies.get({ url: 'https://soundcloud.com', name: 'oauth_token' });
+      if (ck?.value) {
+        memoryAuth.oauthToken = ck.value.startsWith('OAuth ') ? ck.value : `OAuth ${ck.value}`;
+      }
+    } catch {}
+  }
   return memoryAuth;
 }
 

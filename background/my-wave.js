@@ -1,9 +1,11 @@
 import { storageGet, storageSet } from '../shared/browser-compat.js';
 import { getSettings, STORAGE_KEYS } from '../shared/settings.js';
+import { downloadHlsAsBytes, isDrmTranscoding, uint8ToBase64 } from './downloader.js';
 import {
   ensureClientId,
   getMyLikes,
   getRelatedTracks,
+  getTrack,
   resolveUrl,
   scFetch,
   searchTracks,
@@ -141,7 +143,7 @@ async function fetchLastFmSimilar(artistName, title, apiKey, limit = 10) {
   }
 }
 
-export async function buildWaveBatch({ seedTrackUrl, count = 15, alreadyQueuedIds = [] }) {
+export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, count = 15, alreadyQueuedIds = [] }) {
   const settings = await getSettings();
   const disliked = settings.dislikeEnabled ? await getDislikedTracks() : {};
   const mem = await getWaveMemory();
@@ -153,11 +155,14 @@ export async function buildWaveBatch({ seedTrackUrl, count = 15, alreadyQueuedId
     if (until > now) hardNever.add(id);
   }
 
+  const isPlayableTrack = (t) => t?.id && t.media?.transcodings?.some((tr) => !tr.snipped && !isDrmTranscoding(tr));
+
   const seeds = [];
-  if (seedTrackUrl) {
+  for (const u of [seedTrackUrl, currentTrackUrl]) {
+    if (!u || seeds.length) continue;
     try {
-      const seedTrack = await resolveUrl(seedTrackUrl);
-      if (seedTrack?.id) seeds.push(seedTrack);
+      const resolved = await resolveUrl(u);
+      if (resolved?.id) seeds.push(resolved);
     } catch {}
   }
 
@@ -171,14 +176,33 @@ export async function buildWaveBatch({ seedTrackUrl, count = 15, alreadyQueuedId
   if (!seeds.length && mem.heard?.length) {
     for (const id of mem.heard.slice(0, 4)) {
       try {
-        const t = await scFetch(`/tracks/${id}`);
+        const t = await getTrack(id);
         if (t?.id) seeds.push(t);
       } catch {}
     }
   }
 
   if (!seeds.length) {
-    throw new Error('Нет образцов для Моей волны. Лайкните пару треков или запустите «Моя волна по этому треку».');
+    try {
+      const charts = await scFetch('/charts?kind=top&genre=soundcloud:genres:all-music&limit=15');
+      for (const item of charts?.collection || []) {
+        const t = item?.track || item;
+        if (t?.id && !hardNever.has(String(t.id))) seeds.push(t);
+      }
+    } catch {}
+  }
+
+  if (!seeds.length) {
+    try {
+      const fallbackSearch = await searchTracks('electronic', 12);
+      for (const t of fallbackSearch) {
+        if (t?.id && !hardNever.has(String(t.id))) seeds.push(t);
+      }
+    } catch {}
+  }
+
+  if (!seeds.length) {
+    throw new Error('Не удалось подобрать треки для Моей волны — проверьте подключение к SoundCloud.');
   }
 
   const pickedSeeds = [];
@@ -229,7 +253,7 @@ export async function buildWaveBatch({ seedTrackUrl, count = 15, alreadyQueuedId
       if (!q.artist || !q.title) return;
       try {
         const found = await searchTracks(`${q.artist} - ${q.title}`, 3);
-        const playable = found.find((t) => t?.media?.transcodings?.some((tr) => !tr.snipped));
+        const playable = found.find(isPlayableTrack);
         if (playable) candidates.push({ track: playable, source: q.source });
       } catch {}
     })
@@ -241,10 +265,9 @@ export async function buildWaveBatch({ seedTrackUrl, count = 15, alreadyQueuedId
   const artistCounts = new Map();
 
   for (const { track, source } of shuffled) {
-    if (!track?.id) continue;
+    if (!isPlayableTrack(track)) continue;
     const idStr = String(track.id);
     if (hardNever.has(idStr)) continue;
-    if (!track.media?.transcodings?.some((t) => !t.snipped)) continue;
 
     const fp = trackFingerprint(track);
     if (seenFingerprints.has(fp)) continue;
@@ -278,15 +301,17 @@ export async function buildWaveBatch({ seedTrackUrl, count = 15, alreadyQueuedId
   return result;
 }
 
-export async function resolvePlayableStream(track) {
-  const transcodings = track?.media?.transcodings || [];
-  const progressive = transcodings.find(
-    (t) => !t.snipped && t.format?.protocol === 'progressive'
-  );
+export async function resolvePlayableStream(trackInput) {
+  let track = trackInput;
+  if (!track?.media?.transcodings?.length && (track?.id || track?.permalink_url)) {
+    track = track.id ? await getTrack(track.id) : await resolveUrl(track.permalink_url);
+  }
+  const transcodings = (track?.media?.transcodings || []).filter((t) => !t.snipped && !isDrmTranscoding(t));
+  const progressive = transcodings.find((t) => t.format?.protocol === 'progressive');
   const hls =
-    transcodings.find(
-      (t) => !t.snipped && t.format?.protocol === 'hls' && t.format?.mime_type?.includes('mpeg')
-    ) || transcodings.find((t) => !t.snipped && t.format?.protocol === 'hls');
+    transcodings.find((t) => t.format?.protocol === 'hls' && t.format?.mime_type?.includes('mp4')) ||
+    transcodings.find((t) => t.format?.protocol === 'hls' && t.format?.mime_type?.includes('mpeg')) ||
+    transcodings.find((t) => t.format?.protocol === 'hls');
 
   const chosen = progressive || hls;
   if (!chosen) throw new Error('Нет доступного потока для воспроизведения');
@@ -298,8 +323,18 @@ export async function resolvePlayableStream(track) {
     url.searchParams.set('track_authorization', track.track_authorization);
   }
   const data = await scFetch(url.toString());
+  if (chosen.format?.protocol === 'progressive') {
+    return {
+      url: data.url,
+      protocol: 'progressive',
+    };
+  }
+
+  // Browser <audio> does not natively play HLS .m3u8; assemble segments cleanly for playback
+  const bytes = await downloadHlsAsBytes(data.url);
+  const mime = chosen.format?.mime_type?.includes('mp4') ? 'audio/mp4' : 'audio/mpeg';
   return {
-    url: data.url,
-    protocol: chosen.format?.protocol,
+    dataUrl: `data:${mime};base64,${uint8ToBase64(bytes)}`,
+    protocol: 'hls',
   };
 }

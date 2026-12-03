@@ -25,6 +25,8 @@
   let heardSentForCurrent = false;
   let modalEl = null;
   let waveRaf = null;
+  let playSeq = 0;
+  let currentBlobUrl = null;
 
   audio.addEventListener('play', () => {
     window.__ARSOUND_WAVE_PLAYING__ = true;
@@ -222,6 +224,7 @@
 
     async function playIdx(idx) {
       if (idx < 0 || idx >= waveTracks.length) return;
+      const mySeq = ++playSeq;
       if (waveIndex >= 0 && waveTracks[waveIndex]?.id && audio.currentTime > 0 && audio.currentTime < 15) {
         rpc('ARSOUND_RECORD_SKIPPED', { trackId: waveTracks[waveIndex].id }).catch(() => {});
       }
@@ -235,17 +238,34 @@
         loadBatch(null, false);
       }
 
+      const heading = modalEl?.querySelector('#as-mv-heading');
+      const sub = modalEl?.querySelector('#as-mv-sub');
+      if (heading) heading.textContent = tr.title;
+      if (sub) sub.textContent = `${tr.artist} · загружаем поток...`;
+
       try {
         // Pause native SoundCloud player if running
         document.querySelector('.playControl.playing')?.click();
         const stream = await rpc('ARSOUND_RESOLVE_STREAM', { track: tr });
-        audio.src = stream.url;
+        if (mySeq !== playSeq) return;
+
+        if (currentBlobUrl) {
+          URL.revokeObjectURL(currentBlobUrl);
+          currentBlobUrl = null;
+        }
+        if (stream.dataUrl) {
+          const blob = await (await fetch(stream.dataUrl)).blob();
+          if (mySeq !== playSeq) return;
+          currentBlobUrl = URL.createObjectURL(blob);
+          audio.src = currentBlobUrl;
+        } else {
+          audio.src = stream.url;
+        }
         await audio.play();
-        const heading = modalEl?.querySelector('#as-mv-heading');
-        const sub = modalEl?.querySelector('#as-mv-sub');
         if (heading) heading.textContent = tr.title;
         if (sub) sub.textContent = `${tr.artist} · треков: ${waveTracks.length}`;
       } catch (err) {
+        if (mySeq === playSeq && sub) sub.textContent = `${tr.artist} · ошибка`;
         showToast(`Ошибка воспроизведения: ${err.message}`, true);
       }
     }
@@ -332,8 +352,10 @@
       const lt = modalEl?.querySelector('#as-mv-list-title');
       if (sub) sub.textContent = 'Подбираем треки...';
       try {
+        const curLink = document.querySelector('.playbackSoundBadge__titleLink')?.href || null;
         const batch = await rpc('ARSOUND_BUILD_WAVE', {
           seedTrackUrl: seedUrl,
+          currentTrackUrl: curLink,
           count: 15,
           alreadyQueuedIds: waveTracks.map((t) => t.id),
         });
