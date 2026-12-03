@@ -8,48 +8,84 @@ function emptyStats() {
   };
 }
 
-export async function recordListen({ url, title, artist, durationMs = 30000 }) {
-  const settings = await getSettings();
-  if (!settings.statsEnabled || !title) return null;
-
-  const { [STORAGE_KEYS.STATS]: saved } = await storageGet(STORAGE_KEYS.STATS);
-  const stats = { ...emptyStats(), ...(saved || {}) };
-
-  const cleanArtist = (artist || '').trim();
-  const cleanTitle = title.trim();
-  const playedMs = Math.max(30000, Math.min(Number(durationMs) || 30000, 3600000));
-  const ts = Date.now();
-
-  stats.events.push({
-    ts,
-    url: url || '',
-    title: cleanTitle,
-    artist: cleanArtist,
-    playedMs,
-  });
-  if (stats.events.length > 10000) {
-    stats.events = stats.events.slice(-10000);
+function normalizeStatsUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(rawUrl, 'https://soundcloud.com');
+    return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+  } catch {
+    return String(rawUrl).split(/[?#]/)[0];
   }
+}
 
-  if (cleanArtist) {
-    const aKey = cleanArtist.toLowerCase();
-    if (!stats.firstSeenArtists[aKey]) {
-      stats.firstSeenArtists[aKey] = ts;
+function toLocalDateKey(ts) {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function resolveStatsArtist(rawArtist, rawTitle) {
+  let artist = String(rawArtist || '').trim();
+  const title = String(rawTitle || '').trim();
+  if (title.includes(' - ')) {
+    const parts = title.split(' - ');
+    if (parts.length >= 2 && parts[0].trim().length > 1) {
+      artist = parts[0].trim();
     }
   }
+  return artist;
+}
 
-  await storageSet({ [STORAGE_KEYS.STATS]: stats });
+let statsWriteQueue = Promise.resolve();
 
-  if (settings.listenBrainzEnabled && settings.listenBrainzToken) {
-    scrobbleListenBrainz({
-      token: settings.listenBrainzToken,
-      artist: cleanArtist || 'Unknown Artist',
+export function recordListen({ url, title, artist, durationMs = 30000 }) {
+  statsWriteQueue = statsWriteQueue.catch(() => {}).then(async () => {
+    const settings = await getSettings();
+    if (!settings.statsEnabled || !title) return null;
+
+    const { [STORAGE_KEYS.STATS]: saved } = await storageGet(STORAGE_KEYS.STATS);
+    const stats = { ...emptyStats(), ...(saved || {}) };
+
+    const cleanTitle = title.trim();
+    const cleanArtist = resolveStatsArtist(artist, cleanTitle);
+    const cleanUrl = normalizeStatsUrl(url);
+    const playedMs = Math.max(30000, Math.min(Number(durationMs) || 30000, 3600000));
+    const ts = Date.now();
+
+    stats.events.push({
+      ts,
+      url: cleanUrl,
       title: cleanTitle,
-      durationSec: Math.round(playedMs / 1000),
-    }).catch(() => {});
-  }
+      artist: cleanArtist,
+      playedMs,
+    });
+    if (stats.events.length > 10000) {
+      stats.events = stats.events.slice(-10000);
+    }
 
-  return stats;
+    if (cleanArtist) {
+      const aKey = cleanArtist.toLowerCase();
+      if (!stats.firstSeenArtists[aKey]) {
+        stats.firstSeenArtists[aKey] = ts;
+      }
+    }
+
+    await storageSet({ [STORAGE_KEYS.STATS]: stats });
+
+    if (settings.listenBrainzEnabled && settings.listenBrainzToken) {
+      scrobbleListenBrainz({
+        token: settings.listenBrainzToken,
+        artist: cleanArtist || 'Unknown Artist',
+        title: cleanTitle,
+        durationSec: Math.round(playedMs / 1000),
+      }).catch(() => {});
+    }
+
+    return stats;
+  });
+  return statsWriteQueue;
 }
 
 export async function getStatsSummary(periodDays = 30) {
@@ -67,27 +103,29 @@ export async function getStatsSummary(periodDays = 30) {
   const newArtists = [];
 
   for (const e of events) {
-    totalMs += e.playedMs;
-    const tKey = e.url || `${(e.artist || '').toLowerCase()}::${e.title.toLowerCase()}`;
-    const prevT = trackMap.get(tKey) || { title: e.title, artist: e.artist || 'Unknown', url: e.url, count: 0, playedMs: 0 };
+    totalMs += Number(e.playedMs || 0);
+    const cleanUrl = normalizeStatsUrl(e.url);
+    const effArtist = resolveStatsArtist(e.artist, e.title);
+    const tKey = cleanUrl || `${effArtist.toLowerCase()}::${String(e.title || '').toLowerCase()}`;
+    const prevT = trackMap.get(tKey) || { title: e.title, artist: effArtist || 'Unknown', url: cleanUrl, count: 0, playedMs: 0 };
     prevT.count += 1;
-    prevT.playedMs += e.playedMs;
+    prevT.playedMs += Number(e.playedMs || 0);
     trackMap.set(tKey, prevT);
 
-    if (e.artist) {
-      const aKey = e.artist.toLowerCase();
-      const prevA = artistMap.get(aKey) || { name: e.artist, count: 0, playedMs: 0 };
+    if (effArtist) {
+      const aKey = effArtist.toLowerCase();
+      const prevA = artistMap.get(aKey) || { name: effArtist, count: 0, playedMs: 0 };
       prevA.count += 1;
-      prevA.playedMs += e.playedMs;
+      prevA.playedMs += Number(e.playedMs || 0);
       artistMap.set(aKey, prevA);
     } else {
       unknownArtistPlays++;
     }
 
-    const dayKey = new Date(e.ts).toISOString().slice(0, 10);
+    const dayKey = toLocalDateKey(e.ts);
     const prevD = dayMap.get(dayKey) || { date: dayKey, count: 0, playedMs: 0 };
     prevD.count += 1;
-    prevD.playedMs += e.playedMs;
+    prevD.playedMs += Number(e.playedMs || 0);
     dayMap.set(dayKey, prevD);
   }
 

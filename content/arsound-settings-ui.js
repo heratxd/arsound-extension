@@ -1019,14 +1019,32 @@
       } else if (secId === 'stats') {
         titleEl.textContent = 'Статистика прослушиваний';
         bodyEl.appendChild(sectionHeader('stats', 'Статистика прослушиваний', 'Сколько и что вы слушали — локально в браузере'));
+        const esc = (str) => String(str || '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
         const summary = await rpc('ARSOUND_GET_STATS', { periodDays: s.statsPeriodDays ?? 30 });
         const summaryBox = document.createElement('div');
         summaryBox.style.cssText = 'padding:10px 4px;line-height:1.6;';
-        const topT = (summary.topTracks || []).slice(0, 5).map((t, i) => `<div>${i + 1}. <b>${t.title}</b> — ${t.artist} (${t.count}×)</div>`).join('') || '<div>Пока пусто.</div>';
-        const topA = (summary.topArtists || []).slice(0, 5).map((a, i) => `<div>${i + 1}. <b>${a.name}</b> — ${formatDurationRu(a.playedMs)}</div>`).join('') || '<div>Пока пусто.</div>';
+        const buckets = summary.buckets || [];
+        const maxBucketMs = Math.max(1, ...buckets.map((b) => b.playedMs || 0));
+        const chartHtml = buckets.length
+          ? `<div style="display:flex;align-items:flex-end;gap:4px;height:56px;margin:10px 0 14px;padding:6px 4px;background:rgba(255,255,255,0.03);border-radius:10px;">
+              ${buckets.map((b) => {
+                const hPct = Math.max(8, Math.round(((b.playedMs || 0) / maxBucketMs) * 100));
+                const mins = Math.round((b.playedMs || 0) / 60000);
+                return `<div title="${esc(b.date)}: ${mins} мин (${b.count}×)" style="flex:1;height:${hPct}%;min-width:6px;border-radius:4px 4px 2px 2px;background:var(--as-accent,#ff5500);opacity:0.86;"></div>`;
+              }).join('')}
+            </div>`
+          : '';
+        const extraLine = [
+          summary.busiestDay ? `Пик: ${esc(summary.busiestDay.date)} (${formatDurationRu(summary.busiestDay.playedMs)})` : '',
+          summary.newArtistsCount ? `Новых исполнителей: ${summary.newArtistsCount}` : '',
+        ].filter(Boolean).join(' · ');
+        const topT = (summary.topTracks || []).slice(0, 5).map((t, i) => `<div>${i + 1}. <b>${esc(t.title)}</b> — ${esc(t.artist)} (${t.count}×)</div>`).join('') || '<div>Пока пусто.</div>';
+        const topA = (summary.topArtists || []).slice(0, 5).map((a, i) => `<div>${i + 1}. <b>${esc(a.name)}</b> — ${formatDurationRu(a.playedMs)}</div>`).join('') || '<div>Пока пусто.</div>';
         summaryBox.innerHTML = `
           <div style="font-size:26px;font-weight:800;font-family:var(--as-heading-font,inherit);">${formatDurationRu(summary.totalMs || 0)}</div>
-          <div style="font-size:12.5px;color:var(--as-muted,#999);margin-bottom:12px;">Прослушиваний: ${summary.plays} · разных треков: ${summary.tracks} · дней подряд: ${summary.longestStreak}</div>
+          <div style="font-size:12.5px;color:var(--as-muted,#999);margin-bottom:4px;">Прослушиваний: ${summary.plays} · разных треков: ${summary.tracks} · дней подряд: ${summary.longestStreak}</div>
+          ${extraLine ? `<div style="font-size:12px;color:var(--as-muted,#999);margin-bottom:8px;">${extraLine}</div>` : ''}
+          ${chartHtml}
           <div style="font-size:12px;font-weight:700;color:var(--as-accent,#ff5500);margin-bottom:4px;">ТРЕКИ</div>
           ${topT}
           <div style="font-size:12px;font-weight:700;color:var(--as-accent,#ff5500);margin:10px 0 4px;">ИСПОЛНИТЕЛИ</div>

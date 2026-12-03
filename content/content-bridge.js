@@ -215,13 +215,19 @@
   }
 
   function getTotalTimeSec() {
+    const wrapper = document.querySelector('.playbackTimeline__progressWrapper');
+    const ariaMax = wrapper ? Number(wrapper.getAttribute('aria-valuemax')) : NaN;
+    if (Number.isFinite(ariaMax) && ariaMax > 0) return ariaMax;
     const el = document.querySelector('.playbackTimeline__duration span[aria-hidden="true"], .playbackTimeline__duration');
-    return parseTimeSec(el?.textContent);
+    const raw = String(el?.textContent || '').trim().replace(/^-/, '');
+    return parseTimeSec(raw);
   }
 
-  // Local Stats tracker (>=30s or >=50% short track) + Monet dynamic artwork update
+  // Local Stats tracker (>=30s or >=50% short track, supports replays) + Monet dynamic artwork update
   let lastTrackedKey = null;
   let trackedThisPlay = false;
+  let activeListenSec = 0;
+  let maxPassedSeen = 0;
   let lastMonetArt = '';
   setInterval(() => {
     if (currentSettings?.theme === 'monet') {
@@ -239,17 +245,34 @@
       }
     }
     if (!info || !document.querySelector('.playControl.playing')) return;
-    if (info.url !== lastTrackedKey) {
-      lastTrackedKey = info.url;
+    const cleanUrl = info.url.split(/[?#]/)[0];
+    if (cleanUrl !== lastTrackedKey) {
+      lastTrackedKey = cleanUrl;
       trackedThisPlay = false;
+      activeListenSec = 0;
+      maxPassedSeen = 0;
     }
-    if (trackedThisPlay) return;
-    const passed = getCurrentTimeSec();
+    const passed = mediaClock.url && info.url === mediaClock.url && mediaClock.atMs > 0 && performance.now() - mediaClock.atMs < 4500
+      ? mediaClock.timeSec
+      : getCurrentTimeSec();
     const total = getTotalTimeSec();
-    if (passed >= 30 || (total > 0 && total < 60 && passed >= total * 0.5)) {
+
+    // Detect track replay / restart
+    if (trackedThisPlay && passed < 6 && maxPassedSeen >= 15) {
+      trackedThisPlay = false;
+      activeListenSec = 0;
+      maxPassedSeen = 0;
+    }
+    if (passed > maxPassedSeen) maxPassedSeen = passed;
+    activeListenSec += 2;
+
+    if (trackedThisPlay) return;
+    const hitStandard = activeListenSec >= 26 || (passed >= 30 && activeListenSec >= 8);
+    const hitShort = total > 0 && total < 60 && (activeListenSec >= total * 0.5 || passed >= total * 0.5);
+    if (hitStandard || hitShort) {
       trackedThisPlay = true;
       rpc('ARSOUND_RECORD_LISTEN', {
-        url: info.url,
+        url: cleanUrl,
         title: info.title,
         artist: info.artist,
         durationMs: (total || 180) * 1000,

@@ -23,6 +23,7 @@
   let waveTracks = [];
   let waveIndex = -1;
   let heardSentForCurrent = false;
+  let statSentForCurrent = false;
   let modalEl = null;
   let waveRaf = null;
   let playSeq = 0;
@@ -236,6 +237,7 @@
       }
       waveIndex = idx;
       heardSentForCurrent = false;
+      statSentForCurrent = false;
       const tr = waveTracks[idx];
       renderList();
 
@@ -278,8 +280,17 @@
 
     audio.ontimeupdate = () => {
       const tr = waveTracks[waveIndex];
-      if (!tr?.id || heardSentForCurrent) return;
-      if (audio.currentTime >= 45 || (audio.duration > 0 && audio.duration < 60 && audio.currentTime >= audio.duration * 0.5)) {
+      if (!tr?.id) return;
+      if (!statSentForCurrent && (audio.currentTime >= 30 || (audio.duration > 0 && audio.duration < 60 && audio.currentTime >= audio.duration * 0.5))) {
+        statSentForCurrent = true;
+        rpc('ARSOUND_RECORD_LISTEN', {
+          url: tr.permalink_url || '',
+          title: tr.title,
+          artist: tr.artist,
+          durationMs: tr.duration || Math.round((audio.duration || 180) * 1000),
+        }).catch(() => {});
+      }
+      if (!heardSentForCurrent && (audio.currentTime >= 45 || (audio.duration > 0 && audio.duration < 60 && audio.currentTime >= audio.duration * 0.5))) {
         heardSentForCurrent = true;
         rpc('ARSOUND_RECORD_HEARD', { trackId: tr.id }).catch(() => {});
       }
