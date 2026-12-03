@@ -29,26 +29,34 @@
   let playSeq = 0;
   let currentBlobUrl = null;
   let activeSeedArtist = null;
+  let nativeWaveActive = false;
 
   audio.addEventListener('play', () => {
     window.__ARSOUND_WAVE_PLAYING__ = true;
     updatePlayBtn();
   });
   audio.addEventListener('pause', () => {
-    window.__ARSOUND_WAVE_PLAYING__ = false;
+    if (!nativeWaveActive) window.__ARSOUND_WAVE_PLAYING__ = false;
     updatePlayBtn();
   });
+
+  function isWaveActuallyPlaying() {
+    if (nativeWaveActive) return Boolean(document.querySelector('.playControl.playing'));
+    return !audio.paused;
+  }
 
   function updatePlayBtn() {
     if (!modalEl) return;
     const btn = modalEl.querySelector('#as-mv-play');
-    if (btn) btn.innerHTML = audio.paused ? SVG_PLAY : SVG_PAUSE;
+    const playing = isWaveActuallyPlaying();
+    window.__ARSOUND_WAVE_PLAYING__ = playing;
+    if (btn) btn.innerHTML = playing ? SVG_PAUSE : SVG_PLAY;
   }
 
   window.__ARSOUND_PAUSE_WAVE__ = () => audio.pause();
 
   window.__ARSOUND_OPEN_WAVE__ = async function (ctx, seedTrackUrl = null, seedArtist = null) {
-    const { rpc, showToast, updateProgressPill, getSettings, setSettings, openSettings } = ctx;
+    const { rpc, showToast, updateProgressPill, getSettings, setSettings, openSettings, playNativeWave } = ctx;
     if (modalEl) modalEl.remove();
 
     const modal = document.createElement('div');
@@ -145,7 +153,7 @@
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       const t = now / 1000;
-      const playing = !audio.paused;
+      const playing = isWaveActuallyPlaying();
       const target = playing ? 0.6 * (0.72 + 0.18 * Math.sin(t * 1.7) + 0.1 * Math.sin(t * 0.6 + 1)) : 0;
       level += (target - level) * (1 - Math.exp(-dt * (target > level ? 3.5 : 2)));
 
@@ -252,7 +260,20 @@
       if (sub) sub.textContent = `${tr.artist} · загружаем поток...`;
 
       try {
-        // Pause native SoundCloud player if running
+        if (typeof playNativeWave === 'function') {
+          const nativeOk = await playNativeWave(waveTracks, idx);
+          if (mySeq !== playSeq) return;
+          if (nativeOk) {
+            nativeWaveActive = true;
+            audio.pause();
+            if (heading) heading.textContent = tr.title;
+            if (sub) sub.textContent = `${tr.artist} · играет в SoundCloud`;
+            updatePlayBtn();
+            return;
+          }
+        }
+        nativeWaveActive = false;
+        // Fallback: pause native SoundCloud player and play in wave audio
         document.querySelector('.playControl.playing')?.click();
         const stream = await rpc('ARSOUND_RESOLVE_STREAM', { track: tr });
         if (mySeq !== playSeq) return;
@@ -431,6 +452,9 @@
     modal.querySelector('#as-mv-play').addEventListener('click', () => {
       if (!waveTracks.length) {
         loadBatch(seedTrackUrl, true);
+      } else if (nativeWaveActive) {
+        document.querySelector('.playControl')?.click();
+        setTimeout(updatePlayBtn, 80);
       } else if (audio.paused) {
         if (waveIndex === -1) playIdx(0);
         else audio.play().catch(() => {});

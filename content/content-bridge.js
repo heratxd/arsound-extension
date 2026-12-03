@@ -53,6 +53,37 @@
     } catch {}
   }
 
+  const pendingNativeWave = new Map();
+
+  function playNativeWave(tracks, startIdx = 0) {
+    return new Promise((resolve) => {
+      const target = tracks[startIdx];
+      if (!target) {
+        resolve(false);
+        return;
+      }
+      const reqId = `nw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const timer = setTimeout(() => {
+        pendingNativeWave.delete(reqId);
+        resolve(false);
+      }, 600);
+      pendingNativeWave.set(reqId, (ok) => {
+        clearTimeout(timer);
+        resolve(Boolean(ok));
+      });
+      const cleanTracks = tracks.map((t) => ({
+        ...t,
+        urn: t.urn || `soundcloud:tracks:${t.id}`,
+        kind: 'track',
+      }));
+      postToPage('ARSOUND_WAVE_PLAY_NATIVE', {
+        reqId,
+        tracks: cleanTracks,
+        startUrn: cleanTracks[startIdx].urn,
+      });
+    });
+  }
+
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.data?.source !== 'arsound-page') return;
     const { type, payload } = event.data;
@@ -60,6 +91,12 @@
       await rpc('ARSOUND_AUTH_CAPTURED', payload).catch(() => {});
     } else if (type === 'ARSOUND_MEDIA_TIME' && payload) {
       updateMediaClock(payload);
+    } else if (type === 'ARSOUND_WAVE_NATIVE_RESULT' && payload?.reqId) {
+      const cb = pendingNativeWave.get(payload.reqId);
+      if (cb) {
+        pendingNativeWave.delete(payload.reqId);
+        cb(payload.ok);
+      }
     } else if (type === 'ARSOUND_LIKE_SENT') {
       const res = await rpc('ARSOUND_RECORD_LIKE_24H').catch(() => null);
       if (res?.warn) {
@@ -122,6 +159,7 @@
           postToPage('ARSOUND_SYNC_STATE', { settings: next, dislikedIds: currentDislikedIds });
         },
         openSettings: (sec) => openArsoundSettings(sec),
+        playNativeWave,
       },
       seedTrackUrl,
       seedArtist

@@ -313,7 +313,61 @@
     return origPlay.apply(this, arguments);
   };
 
-  window.addEventListener('message', (event) => {
+  let cachedPlayManager = null;
+
+  function findSoundCloudPlayManager() {
+    if (cachedPlayManager && typeof cachedPlayManager.playTracks === 'function') {
+      return cachedPlayManager;
+    }
+    const scanRequire = (req) => {
+      const cache = req?.c;
+      if (!cache) return null;
+      for (const mod of Object.values(cache)) {
+        const exp = mod?.exports;
+        if (!exp) continue;
+        const cands = [exp, exp.default, exp.f];
+        if (typeof exp === 'object') {
+          try {
+            for (const v of Object.values(exp)) cands.push(v);
+          } catch {}
+        }
+        for (const cand of cands) {
+          if (
+            cand &&
+            typeof cand.playTracks === 'function' &&
+            (typeof cand.pause === 'function' || typeof cand.play === 'function')
+          ) {
+            return cand;
+          }
+        }
+      }
+      return null;
+    };
+
+    for (const key of Object.keys(window)) {
+      if (!/^webpack(Jsonp|Chunk)/i.test(key)) continue;
+      const arr = window[key];
+      if (!Array.isArray(arr)) continue;
+      const mid = `__arsound_probe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      let found = null;
+      try {
+        arr.push([[mid], { [mid]: (m, e, req) => { found = scanRequire(req); } }, (req) => { try { req(mid); } catch {} }]);
+      } catch {}
+      if (!found) {
+        try {
+          const mid4 = `${mid}_w4`;
+          arr.push([[mid4], { [mid4]: (m, e, req) => { found = scanRequire(req); } }, [[mid4]]]);
+        } catch {}
+      }
+      if (found) {
+        cachedPlayManager = found;
+        return found;
+      }
+    }
+    return null;
+  }
+
+  window.addEventListener('message', async (event) => {
     if (event.source !== window || event.data?.source !== 'arsound-bridge') return;
     const { type, payload } = event.data;
     if (type === 'ARSOUND_SYNC_STATE') {
@@ -339,6 +393,16 @@
       document.querySelector('.skipControl__next')?.click();
     } else if (type === 'ARSOUND_PAUSE_PLAYBACK') {
       document.querySelector('.playControl.playing')?.click();
+    } else if (type === 'ARSOUND_WAVE_PLAY_NATIVE') {
+      let ok = false;
+      try {
+        const pm = findSoundCloudPlayManager();
+        if (pm && Array.isArray(payload?.tracks) && payload.tracks.length) {
+          await pm.playTracks(payload.tracks, payload.startUrn);
+          ok = true;
+        }
+      } catch {}
+      postToBridge('ARSOUND_WAVE_NATIVE_RESULT', { reqId: payload?.reqId, ok });
     }
   });
 

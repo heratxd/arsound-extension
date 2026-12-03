@@ -347,13 +347,18 @@ export async function buildWaveBatch({ seedTrackUrl, currentTrackUrl, seedArtist
 
     result.push({
       id: track.id,
+      urn: track.urn || `soundcloud:tracks:${track.id}`,
+      kind: 'track',
       title: track.title,
       artist: track.publisher_metadata?.artist || track.user?.username || 'Unknown',
+      user: track.user || { username: track.publisher_metadata?.artist || 'Unknown' },
       duration: track.duration,
       artwork_url: track.artwork_url || track.user?.avatar_url || '',
       permalink_url: track.permalink_url,
+      permalink: track.permalink || '',
       track_authorization: track.track_authorization,
       media: track.media,
+      streamable: track.streamable !== false,
       source,
     });
 
