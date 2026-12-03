@@ -1,0 +1,600 @@
+import { storageGet, storageSet } from '../shared/browser-compat.js';
+import { getSettings, STORAGE_KEYS } from '../shared/settings.js';
+
+function emptyStats() {
+  return {
+    events: [], // { ts, url, title, artist, durationMs }
+    firstSeenArtists: {}, // artistKey -> firstTs
+  };
+}
+
+export async function recordListen({ url, title, artist, durationMs = 30000 }) {
+  const settings = await getSettings();
+  if (!settings.statsEnabled || !title) return null;
+
+  const { [STORAGE_KEYS.STATS]: saved } = await storageGet(STORAGE_KEYS.STATS);
+  const stats = { ...emptyStats(), ...(saved || {}) };
+
+  const cleanArtist = (artist || '').trim();
+  const cleanTitle = title.trim();
+  const playedMs = Math.max(30000, Math.min(Number(durationMs) || 30000, 3600000));
+  const ts = Date.now();
+
+  stats.events.push({
+    ts,
+    url: url || '',
+    title: cleanTitle,
+    artist: cleanArtist,
+    playedMs,
+  });
+  if (stats.events.length > 10000) {
+    stats.events = stats.events.slice(-10000);
+  }
+
+  if (cleanArtist) {
+    const aKey = cleanArtist.toLowerCase();
+    if (!stats.firstSeenArtists[aKey]) {
+      stats.firstSeenArtists[aKey] = ts;
+    }
+  }
+
+  await storageSet({ [STORAGE_KEYS.STATS]: stats });
+
+  if (settings.listenBrainzEnabled && settings.listenBrainzToken) {
+    scrobbleListenBrainz({
+      token: settings.listenBrainzToken,
+      artist: cleanArtist || 'Unknown Artist',
+      title: cleanTitle,
+      durationSec: Math.round(playedMs / 1000),
+    }).catch(() => {});
+  }
+
+  return stats;
+}
+
+export async function getStatsSummary(periodDays = 30) {
+  const { [STORAGE_KEYS.STATS]: saved } = await storageGet(STORAGE_KEYS.STATS);
+  const stats = { ...emptyStats(), ...(saved || {}) };
+
+  const since = periodDays > 0 ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : 0;
+  const events = stats.events.filter((e) => e.ts >= since);
+
+  let totalMs = 0;
+  const trackMap = new Map();
+  const artistMap = new Map();
+  const dayMap = new Map();
+  let unknownArtistPlays = 0;
+  const newArtists = [];
+
+  for (const e of events) {
+    totalMs += e.playedMs;
+    const tKey = e.url || `${(e.artist || '').toLowerCase()}::${e.title.toLowerCase()}`;
+    const prevT = trackMap.get(tKey) || { title: e.title, artist: e.artist || 'Unknown', url: e.url, count: 0, playedMs: 0 };
+    prevT.count += 1;
+    prevT.playedMs += e.playedMs;
+    trackMap.set(tKey, prevT);
+
+    if (e.artist) {
+      const aKey = e.artist.toLowerCase();
+      const prevA = artistMap.get(aKey) || { name: e.artist, count: 0, playedMs: 0 };
+      prevA.count += 1;
+      prevA.playedMs += e.playedMs;
+      artistMap.set(aKey, prevA);
+    } else {
+      unknownArtistPlays++;
+    }
+
+    const dayKey = new Date(e.ts).toISOString().slice(0, 10);
+    const prevD = dayMap.get(dayKey) || { date: dayKey, count: 0, playedMs: 0 };
+    prevD.count += 1;
+    prevD.playedMs += e.playedMs;
+    dayMap.set(dayKey, prevD);
+  }
+
+  for (const [aKey, firstTs] of Object.entries(stats.firstSeenArtists || {})) {
+    if (firstTs >= since && artistMap.has(aKey)) {
+      newArtists.push(artistMap.get(aKey).name);
+    }
+  }
+
+  // Compute busiest day & longest streak
+  const sortedDays = [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+  let busiest = null;
+  let longestStreak = 0;
+  let curStreak = 0;
+  let prevDayMs = null;
+
+  for (const d of sortedDays) {
+    if (!busiest || d.playedMs > busiest.playedMs) busiest = d;
+    const dayMs = Date.parse(d.date);
+    if (prevDayMs !== null && Math.round((dayMs - prevDayMs) / 86400000) === 1) {
+      curStreak += 1;
+    } else {
+      curStreak = 1;
+    }
+    if (curStreak > longestStreak) longestStreak = curStreak;
+    prevDayMs = dayMs;
+  }
+
+  return {
+    plays: events.length,
+    totalMs,
+    tracks: trackMap.size,
+    artists: artistMap.size,
+    unknownArtistPlays,
+    busiestDay: busiest,
+    longestStreak,
+    newArtistsCount: newArtists.length,
+    newArtistNames: newArtists.slice(0, 6),
+    topTracks: [...trackMap.values()].sort((a, b) => b.count - a.count || b.playedMs - a.playedMs).slice(0, 10),
+    topArtists: [...artistMap.values()].sort((a, b) => b.playedMs - a.playedMs || b.count - a.count).slice(0, 10),
+    buckets: sortedDays.slice(-14),
+  };
+}
+
+export async function clearStats() {
+  await storageSet({ [STORAGE_KEYS.STATS]: emptyStats() });
+  return await getStatsSummary(30);
+}
+
+function parseLrc(lrcText) {
+  if (!lrcText) return [];
+  const lines = [];
+  const regex = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\](.*)/;
+  for (const raw of lrcText.split(/\r?\n/)) {
+    const m = raw.match(regex);
+    if (!m) continue;
+    const min = parseInt(m[1], 10);
+    const sec = parseInt(m[2], 10);
+    const msPart = m[3] ? parseInt(m[3].padEnd(3, '0'), 10) : 0;
+    const timeSec = min * 60 + sec + msPart / 1000;
+    const text = m[4].trim();
+    if (text) lines.push({ timeSec, text });
+  }
+  lines.sort((a, b) => a.timeSec - b.timeSec);
+  for (let i = 0; i < lines.length; i++) {
+    const nextTime = lines[i + 1]?.timeSec;
+    const estimated = Math.max(2.4, Math.min(8.5, lines[i].text.length * 0.11));
+    lines[i].endSec = nextTime && nextTime > lines[i].timeSec
+      ? Math.min(nextTime, lines[i].timeSec + Math.max(estimated, Math.min(10, nextTime - lines[i].timeSec)))
+      : lines[i].timeSec + estimated;
+  }
+  return lines;
+}
+
+function cleanTrackMeta(artist, title) {
+  let t = String(title || '').trim();
+  let a = String(artist || '').trim();
+  // Strip decorative symbols / kaomoji blocks often used on SoundCloud titles
+  t = t.replace(/[\u200B-\u200D\uFEFF\u2600-\u27BF\u2B00-\u2BFF]/g, ' ');
+  t = t.replace(/[◛⑅·˚༘♡✧✦★☆♪♫✿❀❁✾⋆｡°✩]+/g, ' ');
+  t = t.replace(/\s*[\[(](official|audio|video|lyric[s]?|visualizer|prod\.?[^)\]]*|feat\.?[^)\]]*|ft\.?[^)\]]*|with[^)\]]*)[\])]/gi, '');
+  t = t.replace(/\s+(feat|ft)\.?\s+[^-|()[\]]+/gi, '');
+  t = t.replace(/\s+/g, ' ').trim();
+  if (t.includes(' - ') && (!a || t.toLowerCase().includes(a.toLowerCase()))) {
+    const parts = t.split(' - ');
+    if (parts.length >= 2 && parts[0].trim().length > 1) {
+      if (!a || parts[0].trim().toLowerCase() === a.toLowerCase()) {
+        a = a || parts[0].trim();
+        t = parts.slice(1).join(' - ').trim();
+      }
+    }
+  }
+  a = a.replace(/[◛⑅·˚༘♡✧✦★☆♪♫✿❀❁✾]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return { artist: a, title: t };
+}
+
+function unpackSLObjPack(payload) {
+  if (!Array.isArray(payload) || payload.length !== 2 || !Array.isArray(payload[0]) || !Array.isArray(payload[1])) {
+    return payload;
+  }
+  const [values, stream] = payload;
+  let pos = 0;
+  function decode() {
+    const tag = stream[pos++];
+    if (tag === 0) return null;
+    if (tag === 1) return values[stream[pos++]];
+    if (tag === 2) {
+      const len = stream[pos++];
+      const arr = new Array(len);
+      for (let i = 0; i < len; i++) arr[i] = decode();
+      return arr;
+    }
+    if (tag === 3) {
+      const len = stream[pos++];
+      const obj = {};
+      for (let i = 0; i < len; i++) {
+        const key = String(values[stream[pos++]]);
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+          decode();
+          continue;
+        }
+        obj[key] = decode();
+      }
+      return obj;
+    }
+    return null;
+  }
+  return decode();
+}
+
+function isArtistSimilar(expectedArtist, candidateArtist) {
+  const e = String(expectedArtist || '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
+  const c = String(candidateArtist || '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
+  if (!e || !c) return true;
+  if (c === e) return true;
+  const eTokens = e.split(/\s+/).filter(Boolean);
+  const cTokens = c.split(/\s+/).filter(Boolean);
+  // Avoid matching "DJ Gomi" to "Gomi" unless title also matches closely
+  return eTokens.length === cTokens.length && eTokens.every((t) => cTokens.includes(t));
+}
+
+async function resolveExternalTrackIds(artist, title, clean, durationSec) {
+  const candidates = [];
+  const a = clean.artist || artist || '';
+  const t = clean.title || title || '';
+  if (!t) return candidates;
+
+  const durOk = (candSec) => !durationSec || !candSec || Math.abs(candSec - durationSec) <= 10;
+
+  // 1. Deezer strict + loose (gives ISRC)
+  try {
+    const queries = [];
+    if (a) queries.push(`artist:"${a}" track:"${t}"`);
+    queries.push(`${a} ${t}`.trim());
+    for (const q of queries) {
+      const res = await fetch(`https://api.deezer.com/search?limit=5&q=${encodeURIComponent(q)}`);
+      if (!res.ok) continue;
+      const json = await res.json();
+      const match = (json?.data || []).find((item) => isArtistSimilar(a, item?.artist?.name) && durOk(item?.duration));
+      if (!match?.id) continue;
+      const trackRes = await fetch(`https://api.deezer.com/track/${match.id}`);
+      if (trackRes.ok) {
+        const trackJson = await trackRes.json();
+        if (trackJson?.isrc) {
+          candidates.push(trackJson.isrc);
+          break;
+        }
+      }
+    }
+  } catch {}
+
+  // 2. iTunes Search (returns Apple Music trackId which SpicyLyrics /v1/lyrics/{id} accepts directly)
+  try {
+    const term = `${a} ${t}`.trim();
+    const res = await fetch(`https://itunes.apple.com/search?media=music&entity=song&limit=5&term=${encodeURIComponent(term)}`);
+    if (res.ok) {
+      const json = await res.json();
+      const item = (json?.results || []).find(
+        (r) => isArtistSimilar(a, r?.artistName) && durOk((r?.trackTimeMillis || 0) / 1000)
+      );
+      if (item?.trackId) candidates.push(String(item.trackId));
+    }
+  } catch {}
+
+  return candidates;
+}
+
+function normalizeSpicyBody(rawJson, durationSec) {
+  const unpacked = unpackSLObjPack(rawJson);
+  const candidate = unpacked?.Body || unpacked?.body || unpacked?.lyrics?.Body || unpacked?.lyrics || unpacked?.data?.Body || unpacked?.data || unpacked;
+  const body = candidate && (candidate.Content || candidate.content || candidate.Lines || candidate.lines) ? candidate : null;
+  if (!body) return null;
+
+  const items = Array.isArray(body.Content)
+    ? body.Content
+    : Array.isArray(body.content)
+      ? body.content
+      : Array.isArray(body.Lines)
+        ? body.Lines
+        : Array.isArray(body.lines)
+          ? body.lines
+          : [];
+  if (!items.length) return null;
+
+  const rawEndTrack = Number(body.EndTime ?? body.endTime ?? body.StartTime ?? body.startTime ?? 0);
+  let maxTime = rawEndTrack;
+  if (!maxTime) {
+    for (const it of items) {
+      const lead = it?.Lead || it?.lead;
+      const syls = lead?.Syllables || lead?.syllables || it?.Syllables || it?.syllables;
+      const lastSyl = Array.isArray(syls) && syls.length ? syls[syls.length - 1] : null;
+      const cand = Number(
+        it?.EndTime ?? it?.endTime ?? lead?.EndTime ?? lead?.endTime ??
+        lastSyl?.EndTime ?? lastSyl?.endTime ?? it?.StartTime ?? it?.startTime ??
+        lead?.StartTime ?? lead?.startTime ?? 0
+      );
+      if (cand > maxTime) maxTime = cand;
+    }
+  }
+  const timeScale = maxTime > (durationSec > 0 ? Math.max(durationSec * 4, 900) : 2400) ? 0.001 : 1;
+  const toSec = (v) => Number(v || 0) * timeScale;
+
+  const rawType = String(body.Type || body.type || 'Line');
+  const synced = [];
+  const plainLines = [];
+  let hasSyllables = false;
+
+  const mapSyllables = (syls, fallbackStart, fallbackEnd) =>
+    syls.map((s, idx) => {
+      const s0 = toSec(s.StartTime ?? s.startTime ?? fallbackStart ?? 0);
+      const nextS = syls[idx + 1];
+      const nextS0 = nextS ? (nextS.StartTime ?? nextS.startTime) : null;
+      const rawS1 = s.EndTime ?? s.endTime ?? nextS0 ?? fallbackEnd;
+      const s1 = rawS1 != null ? toSec(rawS1) : s0 + 0.35;
+      return {
+        text: s.Text ?? s.text ?? '',
+        partOfWord: Boolean(s.IsPartOfWord ?? s.isPartOfWord),
+        startSec: s0,
+        endSec: Math.max(s0 + 0.06, s1),
+      };
+    });
+
+  const parseBackgrounds = (item, fallbackStart, fallbackEnd) => {
+    const bgs = item?.Background || item?.background;
+    if (!Array.isArray(bgs) || !bgs.length) return undefined;
+    const list = [];
+    for (const b of bgs) {
+      const bs = b?.Syllables || b?.syllables;
+      const bRawStart = b?.StartTime ?? b?.startTime ?? (Array.isArray(bs) ? (bs[0]?.StartTime ?? bs[0]?.startTime) : null) ?? fallbackStart;
+      const bRawEnd = b?.EndTime ?? b?.endTime ?? (Array.isArray(bs) ? (bs[bs.length - 1]?.EndTime ?? bs[bs.length - 1]?.endTime) : null) ?? fallbackEnd;
+      if (Array.isArray(bs) && bs.length) {
+        const bText = bs.map((s) => (s.Text ?? s.text ?? '') + ((s.IsPartOfWord ?? s.isPartOfWord) ? '' : ' ')).join('').trim();
+        if (!bText) continue;
+        const bStart = toSec(bRawStart ?? 0);
+        const bEnd = toSec(bRawEnd ?? Number(bRawStart ?? 0) + 1.8 / timeScale);
+        list.push({
+          timeSec: bStart,
+          endSec: Math.max(bStart + 0.1, bEnd),
+          text: bText,
+          syllables: mapSyllables(bs, bRawStart, bRawEnd),
+        });
+      } else {
+        const bText = String(b?.Text ?? b?.text ?? '').trim();
+        if (!bText) continue;
+        const bStart = toSec(bRawStart ?? 0);
+        const bEnd = toSec(bRawEnd ?? Number(bRawStart ?? 0) + 1.8 / timeScale);
+        list.push({
+          timeSec: bStart,
+          endSec: Math.max(bStart + 0.1, bEnd),
+          text: bText,
+        });
+      }
+    }
+    return list.length ? list : undefined;
+  };
+
+  for (const item of items) {
+    const lead = item?.Lead || item?.lead || null;
+    const syls = lead?.Syllables || lead?.syllables || item?.Syllables || item?.syllables;
+    const oppositeAligned = Boolean(item?.OppositeAligned ?? item?.oppositeAligned ?? lead?.OppositeAligned ?? lead?.oppositeAligned);
+
+    if (Array.isArray(syls) && syls.length) {
+      hasSyllables = true;
+      const text = syls.map((s) => (s.Text ?? s.text ?? '') + ((s.IsPartOfWord ?? s.isPartOfWord) ? '' : ' ')).join('').trim();
+      if (!text) continue;
+      const firstS = syls[0];
+      const lastS = syls[syls.length - 1];
+      const rawStart = lead?.StartTime ?? lead?.startTime ?? firstS?.StartTime ?? firstS?.startTime ?? item?.StartTime ?? item?.startTime;
+      const rawEnd = lead?.EndTime ?? lead?.endTime ?? lastS?.EndTime ?? lastS?.endTime ?? item?.EndTime ?? item?.endTime;
+      const hasTimes = rawStart != null || firstS?.StartTime != null || firstS?.startTime != null;
+
+      plainLines.push(text);
+      if (hasTimes) {
+        const startSec = toSec(rawStart ?? 0);
+        const endSec = toSec(rawEnd ?? Number(rawStart ?? 0) + 2 / timeScale);
+        const backgrounds = parseBackgrounds(item, rawStart, rawEnd);
+        synced.push({
+          timeSec: startSec,
+          endSec: Math.max(startSec + 0.1, endSec),
+          text,
+          oppositeAligned,
+          backgrounds,
+          syllables: mapSyllables(syls, rawStart, rawEnd),
+        });
+      }
+      continue;
+    }
+
+    const text = String(item?.Text ?? item?.text ?? lead?.Text ?? lead?.text ?? '').trim();
+    if (!text) continue;
+    plainLines.push(text);
+    const rawStart = item?.StartTime ?? item?.startTime ?? lead?.StartTime ?? lead?.startTime;
+    const rawEnd = item?.EndTime ?? item?.endTime ?? lead?.EndTime ?? lead?.endTime;
+    if (rawStart != null) {
+      const sSec = toSec(rawStart);
+      const eSec = rawEnd != null ? toSec(rawEnd) : sSec + 3;
+      const backgrounds = parseBackgrounds(item, rawStart, rawEnd);
+      synced.push({
+        timeSec: sSec,
+        endSec: Math.max(sSec + 0.2, eSec),
+        text,
+        oppositeAligned,
+        backgrounds,
+      });
+    }
+  }
+
+  for (let i = 0; i < synced.length; i++) {
+    const nxt = synced[i + 1]?.timeSec;
+    if (synced[i].endSec <= synced[i].timeSec + 0.12 && nxt && nxt > synced[i].timeSec) {
+      synced[i].endSec = Math.min(nxt, synced[i].timeSec + 4);
+    }
+  }
+
+  const providerMap = {
+    spt: 'Spotify',
+    aml: 'Apple Music',
+    spl: 'Spicy Lyrics',
+    uns: 'Unison',
+    spicy_lyrics: 'Spicy Lyrics',
+    musixmatch: 'Musixmatch',
+  };
+  const rawProvider = String(body.source || unpacked?.source || '').toLowerCase();
+  const provider = providerMap[rawProvider] || (rawProvider ? rawProvider : 'Spicy Lyrics');
+  const uploadMeta = body.UploadAttribution || unpacked?.UploadAttribution || body.TTMLUploadMetadata;
+  const communityCredits = uploadMeta
+    ? {
+        maker: uploadMeta?.Maker?.username || null,
+        uploader: uploadMeta?.Uploader?.username || null,
+      }
+    : undefined;
+
+  return {
+    source: 'SpicyLyrics',
+    provider,
+    communityCredits,
+    syncKind: synced.length ? (hasSyllables ? 'syllable' : 'line') : 'static',
+    type: rawType,
+    songWriters: Array.isArray(body.SongWriters || body.songWriters) ? (body.SongWriters || body.songWriters) : undefined,
+    startTimeSec: (body.StartTime ?? body.startTime) != null ? toSec(body.StartTime ?? body.startTime) : undefined,
+    instrumental: false,
+    synced: synced.length ? synced : null,
+    plain: plainLines.join('\n'),
+  };
+}
+
+async function fetchSpicyLyrics({ apiKey, isrc, artist, title, clean, durationSec }) {
+  if (!apiKey) return null;
+  const idsToTry = [];
+  if (isrc) idsToTry.push(isrc);
+  const resolved = await resolveExternalTrackIds(artist, title, clean, durationSec);
+  for (const id of resolved) {
+    if (id && !idsToTry.includes(id)) idsToTry.push(id);
+  }
+  if (!idsToTry.length) return null;
+
+  let staticFallback = null;
+  for (const trackId of idsToTry) {
+    try {
+      const res = await fetch(`https://api.spicylyrics.org/v1/lyrics/${encodeURIComponent(trackId)}`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      const parsed = normalizeSpicyBody(json, durationSec);
+      if (!parsed) continue;
+      const full = { ...parsed, trackName: title, artistName: artist };
+      if (full.synced?.length) return full;
+      if (!staticFallback && full.plain) staticFallback = full;
+    } catch {}
+  }
+  return staticFallback;
+}
+
+export async function fetchLyrics({ artist, title, durationSec, isrc }) {
+  const settings = await getSettings();
+  const rawArtist = String(artist || '').trim();
+  const rawTitle = String(title || '').trim();
+  const clean = cleanTrackMeta(rawArtist, rawTitle);
+
+  let spicyStaticFallback = null;
+  if (settings.spicyLyricsApiKey) {
+    try {
+      const spicy = await fetchSpicyLyrics({
+        apiKey: settings.spicyLyricsApiKey,
+        isrc,
+        artist: rawArtist,
+        title: rawTitle,
+        clean,
+        durationSec,
+      });
+      if (spicy?.synced?.length || spicy?.instrumental) return spicy;
+      if (spicy?.plain) spicyStaticFallback = spicy;
+    } catch {}
+  }
+
+  let record = null;
+  const attempts = [];
+  if (clean.artist && clean.title) attempts.push([clean.artist, clean.title]);
+  if (rawArtist && rawTitle && (rawArtist !== clean.artist || rawTitle !== clean.title)) {
+    attempts.push([rawArtist, rawTitle]);
+  }
+
+  for (const [a, t] of attempts) {
+    const getUrl = new URL('https://lrclib.net/api/get');
+    getUrl.searchParams.set('artist_name', a);
+    getUrl.searchParams.set('track_name', t);
+    if (durationSec > 0) getUrl.searchParams.set('duration', String(Math.round(durationSec)));
+    try {
+      const res = await fetch(getUrl.toString(), { headers: { 'User-Agent': 'ArsoundExtension/1.0.0' } });
+      if (res.ok) {
+        const candidate = await res.json();
+        if (candidate?.syncedLyrics || !record) record = candidate;
+        if (record?.syncedLyrics) break;
+      }
+    } catch {}
+  }
+
+  if (!record?.syncedLyrics) {
+    const queries = [`${clean.artist} ${clean.title}`.trim(), clean.title].filter(Boolean);
+    for (const q of queries) {
+      const searchUrl = new URL('https://lrclib.net/api/search');
+      searchUrl.searchParams.set('q', q);
+      try {
+        const res = await fetch(searchUrl.toString(), { headers: { 'User-Agent': 'ArsoundExtension/1.0.0' } });
+        if (!res.ok) continue;
+        const list = await res.json();
+        if (Array.isArray(list) && list.length) {
+          const syncedHit = list.find((r) => r.syncedLyrics && isArtistSimilar(clean.artist || rawArtist, r.artistName))
+            || list.find((r) => r.syncedLyrics);
+          if (syncedHit) {
+            record = syncedHit;
+            break;
+          }
+          if (!record) record = list[0];
+        }
+      } catch {}
+    }
+  }
+
+  const lrcSynced = record?.syncedLyrics ? parseLrc(record.syncedLyrics) : [];
+  if (lrcSynced.length) {
+    return {
+      source: 'LRCLIB',
+      syncKind: 'line',
+      trackName: record.trackName,
+      artistName: record.artistName,
+      instrumental: !!record.instrumental,
+      synced: lrcSynced,
+      plain: record.plainLyrics || '',
+    };
+  }
+
+  if (spicyStaticFallback) return spicyStaticFallback;
+  if (!record) throw new Error('Текст песни не найден (проверены SpicyLyrics и LRCLIB)');
+
+  return {
+    source: 'LRCLIB',
+    syncKind: 'static',
+    trackName: record.trackName,
+    artistName: record.artistName,
+    instrumental: !!record.instrumental,
+    synced: null,
+    plain: record.plainLyrics || '',
+  };
+}
+
+export async function scrobbleListenBrainz({ token, artist, title, durationSec }) {
+  if (!token) return;
+  await fetch('https://api.listenbrainz.org/1/submit-listens', {
+    method: 'POST',
+    headers: {
+      Authorization: `Token ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      listen_type: 'single',
+      payload: [
+        {
+          listened_at: Math.floor(Date.now() / 1000),
+          track_metadata: {
+            artist_name: artist,
+            track_name: title,
+            additional_info: durationSec > 0 ? { duration_ms: durationSec * 1000 } : undefined,
+          },
+        },
+      ],
+    }),
+  });
+}

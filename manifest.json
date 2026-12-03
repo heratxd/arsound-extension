@@ -1,0 +1,98 @@
+{
+  "manifest_version": 3,
+  "name": "Arsound for SoundCloud",
+  "version": "1.0.0",
+  "description": "Точный порт мода Arsound для десктопного SoundCloud: темы и живые фоны, Моя волна, скачивание треков и плейлистов (MP3/HLS), эквалайзер, тексты LRCLIB & SpicyLyrics, статистика и перенос плейлистов.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
+    "default_title": "Arsound (открыть в SoundCloud)"
+  },
+  "permissions": [
+    "storage",
+    "downloads",
+    "declarativeNetRequest",
+    "alarms",
+    "cookies"
+  ],
+  "host_permissions": [
+    "*://*.soundcloud.com/*",
+    "*://*.soundcloud.cloud/*",
+    "*://*.sndcdn.com/*",
+    "https://ws.audioscrobbler.com/*",
+    "https://api.deezer.com/*",
+    "https://music.youtube.com/*",
+    "https://www.youtube.com/*",
+    "https://*.googlevideo.com/*",
+    "https://api.music.yandex.net/*",
+    "https://music.yandex.ru/*",
+    "https://music.yandex.com/*",
+    "https://api.vk.ru/*",
+    "https://api.vk.com/*",
+    "https://login.vk.ru/*",
+    "https://login.vk.com/*",
+    "https://lrclib.net/*",
+    "https://api.spicylyrics.org/*",
+    "https://api.listenbrainz.org/*",
+    "https://wallhaven.cc/*",
+    "https://w.wallhaven.cc/*",
+    "https://th.wallhaven.cc/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "arsound_block_rules",
+        "enabled": true,
+        "path": "rules/dnr-rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.soundcloud.com/*"],
+      "js": ["content/page-interceptor.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["*://*.soundcloud.com/*"],
+      "css": ["content/ui-cleaner.css"],
+      "js": ["content/theme-engine.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["*://*.soundcloud.com/*"],
+      "css": ["content/arsound-ui.css"],
+      "js": [
+        "content/theme-effects.js",
+        "content/arsound-wave-ui.js",
+        "content/arsound-settings-ui.js",
+        "content/content-bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/*.png",
+        "assets/theme/themes.json",
+        "assets/theme/fonts/*.ttf"
+      ],
+      "matches": ["*://*.soundcloud.com/*"]
+    }
+  ]
+}

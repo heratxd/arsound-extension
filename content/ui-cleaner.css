@@ -1,0 +1,53 @@
+/* Arsound UI Cleaner — matched against SoundCloud PC Desktop DOM (sc-source-pc) */
+html[data-arsound-hide-upsells="true"] .header__upsellWrapper,
+html[data-arsound-hide-upsells="true"] .header__creatorUpsell,
+html[data-arsound-hide-upsells="true"] .creatorSubscriptionsButton,
+html[data-arsound-hide-upsells="true"] .playControlsPanel.m-upsell-styling,
+html[data-arsound-hide-upsells="true"] .playControls__panel.m-upsell-styling,
+html[data-arsound-hide-upsells="true"] .spotlight__upsellBanner,
+html[data-arsound-hide-upsells="true"] .upsell,
+html[data-arsound-hide-upsells="true"] .sidebarUpsell,
+html[data-arsound-hide-upsells="true"] .mobileAppsUpsell,
+html[data-arsound-hide-upsells="true"] .sidebarModule.mobileApps,
+html[data-arsound-hide-upsells="true"] [class*="upsell"],
+html[data-arsound-hide-upsells="true"] [class*="Upsell"],
+html[data-arsound-hide-upsells="true"] [data-test-id*="upsell"],
+html[data-arsound-hide-upsells="true"] .moreMenu li:has(> a[href*="checkout.soundcloud.com/go"]),
+html[data-arsound-hide-upsells="true"] .moreMenu li:has(> a[href="/pages/membership"]) {
+  display: none !important;
+}
+
+html[data-arsound-block-ads="true"] #div-gpt-ad-interstitial,
+html[data-arsound-block-ads="true"] .adSlot,
+html[data-arsound-block-ads="true"] .l-ad,
+html[data-arsound-block-ads="true"] .stream__ad,
+html[data-arsound-block-ads="true"] [class*="AdSlot"],
+html[data-arsound-block-ads="true"] [data-test-id*="ad-slot"] {
+  display: none !important;
+}
+
+/* Hide comments */
+html[data-arsound-hide-comments="true"] .commentsList,
+html[data-arsound-hide-comments="true"] .commentForm,
+html[data-arsound-hide-comments="true"] .waveformCommentsNode,
+html[data-arsound-hide-comments="true"] .commentItem,
+html[data-arsound-hide-comments="true"] .listenEngagement__commentForm {
+  display: none !important;
+}
+
+/* Top Nav / BottomBar equivalent visibility */
+html[data-arsound-hide-nav-home="true"] nav.header__navWrapper a[data-menu-name="home"] {
+  display: none !important;
+}
+html[data-arsound-hide-nav-feed="true"] nav.header__navWrapper a[data-menu-name="stream"] {
+  display: none !important;
+}
+html[data-arsound-hide-nav-library="true"] nav.header__navWrapper a[data-menu-name="library"] {
+  display: none !important;
+}
+html[data-arsound-hide-nav-wave="true"] .arsound-nav-wave-li {
+  display: none !important;
+}
+html[data-arsound-hide-nav-upload="true"] .header__soundInput {
+  display: none !important;
+}
