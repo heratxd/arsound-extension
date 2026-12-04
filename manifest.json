@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Arsound for SoundCloud",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Точный порт мода Arsound для десктопного SoundCloud: темы и живые фоны, Моя волна, скачивание треков и плейлистов (MP3/HLS), эквалайзер, тексты LRCLIB & SpicyLyrics, статистика и перенос плейлистов.",
   "icons": {
     "16": "icons/icon-16.png",
