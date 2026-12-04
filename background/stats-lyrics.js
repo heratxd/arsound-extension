@@ -606,7 +606,15 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
     };
   }
 
-  // 2b. Kugou synced LRC fallback
+  // 2b. Yandex Music synced LRC fallback (great for RU/CIS tracks)
+  let yaStaticFallback = null;
+  try {
+    const ya = await fetchYandexLyrics({ artist: clean.artist || rawArtist, title: clean.title || rawTitle, durationSec });
+    if (ya?.synced?.length) return ya;
+    if (ya?.plain) yaStaticFallback = ya;
+  } catch {}
+
+  // 2c. Kugou synced LRC fallback
   try {
     const kugou = await fetchKugouLyrics({ artist: clean.artist || rawArtist, title: clean.title || rawTitle, durationSec });
     if (kugou?.synced?.length) return kugou;
@@ -624,6 +632,7 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
       plain: record.plainLyrics,
     };
   }
+  if (yaStaticFallback) return yaStaticFallback;
 
   // 3. Static fallbacks: Genius -> lyrics.ovh
   try {
@@ -636,7 +645,7 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
     if (ovh?.plain) return ovh;
   } catch {}
 
-  throw new Error('Текст песни не найден (проверены SpicyLyrics, LRCLIB, Kugou, Genius и lyrics.ovh)');
+  throw new Error('Текст песни не найден (проверены SpicyLyrics, LRCLIB, Яндекс Музыка, Kugou, Genius и lyrics.ovh)');
 }
 
 function decodeHtmlEntities(str) {
@@ -826,6 +835,103 @@ async function fetchLyricsOvh({ artist, title }) {
     synced: null,
     plain,
   };
+}
+
+async function hmacSha256Base64(secret, message) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+  let bin = '';
+  const bytes = new Uint8Array(sig);
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+async function fetchYandexLyrics({ artist, title, durationSec }) {
+  const query = [artist, title].filter(Boolean).join(' ').trim();
+  if (!query) return null;
+
+  const headers = {
+    'X-Yandex-Music-Client': 'YandexMusicDesktopAppWindows/5.13.2',
+    Accept: 'application/json',
+  };
+
+  const searchRes = await fetch(
+    `https://api.music.yandex.net/search?text=${encodeURIComponent(query)}&type=track&page=0`,
+    { headers, credentials: 'include' }
+  );
+  if (!searchRes.ok) return null;
+  const searchJson = await searchRes.json().catch(() => null);
+  const candidates = searchJson?.result?.tracks?.results || [];
+  if (!candidates.length) return null;
+
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const cleanArtist = norm(artist);
+
+  const match = candidates.find((tr) => {
+    if (!tr?.id || tr.lyricsAvailable === false) return false;
+    if (!isTitleSimilar(tr.title, title)) return false;
+    const trArtists = (tr.artists || []).map((a) => norm(a?.name));
+    if (cleanArtist && trArtists.length) {
+      const artistOk = trArtists.some((a) => a && (a.includes(cleanArtist) || cleanArtist.includes(a)));
+      if (!artistOk) return false;
+    }
+    if (durationSec > 0 && tr.durationMs > 0 && Math.abs(tr.durationMs / 1000 - durationSec) > 30) {
+      return false;
+    }
+    return true;
+  });
+  if (!match) return null;
+
+  const artistName = (match.artists || []).map((a) => a?.name).filter(Boolean).join(', ') || artist;
+  const ts = Math.floor(Date.now() / 1000);
+  const sign = await hmacSha256Base64('p93jhgh689SBReK6ghtw62', `${match.id}${ts}`);
+
+  for (const format of ['LRC', 'TEXT']) {
+    const lRes = await fetch(
+      `https://api.music.yandex.net/tracks/${encodeURIComponent(match.id)}/lyrics?format=${format}&timeStamp=${ts}&sign=${encodeURIComponent(sign)}`,
+      { headers, credentials: 'include' }
+    );
+    if (!lRes.ok) continue;
+    const lJson = await lRes.json().catch(() => null);
+    const dlUrl = lJson?.result?.downloadUrl;
+    if (!dlUrl) continue;
+    const txtRes = await fetch(dlUrl);
+    if (!txtRes.ok) continue;
+    const text = (await txtRes.text()).trim();
+    if (!text) continue;
+
+    if (format === 'LRC') {
+      const synced = parseLrc(text);
+      if (synced.length) {
+        return {
+          source: 'Яндекс Музыка',
+          syncKind: 'line',
+          trackName: match.title || title,
+          artistName,
+          instrumental: false,
+          synced,
+          plain: synced.map((l) => l.text).join('\n'),
+        };
+      }
+    }
+    return {
+      source: 'Яндекс Музыка',
+      syncKind: 'static',
+      trackName: match.title || title,
+      artistName,
+      instrumental: false,
+      synced: null,
+      plain: text,
+    };
+  }
+  return null;
 }
 
 export async function scrobbleListenBrainz({ token, artist, title, durationSec }) {
