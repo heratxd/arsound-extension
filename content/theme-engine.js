@@ -264,6 +264,7 @@
     ds.arsoundHideUpsells = String(!!settings.hideSubscriptionOffers);
     ds.arsoundBlockAds = String(!!settings.blockPlaybackAds);
     ds.arsoundHideComments = String(!!settings.hidePlayerComments);
+    ds.arsoundMobileNewPlayer = String(settings.mobileNewPlayer !== false);
     ds.arsoundHideNavHome = String(!!settings.navbarHide?.home);
     ds.arsoundHideNavFeed = String(!!settings.navbarHide?.feed);
     ds.arsoundHideNavLibrary = String(!!settings.navbarHide?.library);

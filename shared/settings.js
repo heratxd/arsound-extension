@@ -45,6 +45,7 @@ export const DEFAULT_SETTINGS = {
   bassBoostLevel: 0, // 0..3
   loudnessNormalization: false,
   hidePlayerComments: false,
+  mobileNewPlayer: true,
   lyricsEnabled: true,
   spicyLyricsApiKey: '',
   eqEnabled: false,

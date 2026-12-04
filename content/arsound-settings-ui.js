@@ -58,6 +58,7 @@
     { sec: 'playback', id: 'row-versions', title: 'Версии трека: скорость, тон, Reverb, Bass boost', kw: 'скорость тон slowed speed up nightcore reverb эхо bass boost' },
     { sec: 'playback', id: 'row-loudness', title: 'Усреднённая громкость', kw: 'громкость выравнивание нормализация' },
     { sec: 'playback', id: 'row-comments', title: 'Скрыть всплывающие комментарии', kw: 'комментарии комменты волна' },
+    { sec: 'playback', id: 'row-mobile-player', title: 'Новый плеер (m.soundcloud.com)', kw: 'новый плеер мобильный кнопки обложка' },
     { sec: 'playback', id: 'row-lyrics', title: 'Тексты песен (LRCLIB и SpicyLyrics)', kw: 'текст слова караоке lrclib spicylyrics ключ api' },
     { sec: 'equalizer', id: 'row-eq', title: 'Эквалайзер и преамп', kw: 'эквалайзер преамп частоты пресеты рок хипхоп бас' },
     { sec: 'music', id: 'row-transfer', title: 'Перенос из Яндекс Музыки, VK и YouTube Music', kw: 'перенос импорт яндекс вк vk youtube плейлист' },
@@ -774,6 +775,14 @@
               brief: 'Скрывает всплывающие комментарии на волне и под треком.',
               checked: s.hidePlayerComments,
               onChange: (v) => save({ hidePlayerComments: v }),
+            }),
+            toggleRow({
+              id: 'row-mobile-player',
+              icon: 'playback',
+              label: 'Новый плеер (m.soundcloud.com)',
+              brief: 'Стеклянные кнопки и обновлённый экран трека (если выключено — стандартный плеер, текст всё равно работает внутри).',
+              checked: s.mobileNewPlayer !== false,
+              onChange: (v) => save({ mobileNewPlayer: v }),
             }),
             sleepRow,
             toggleRow({
