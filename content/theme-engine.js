@@ -496,23 +496,29 @@
       }
 
       .header,
-      header[class*="Header_Position"],
-      [class*="Header_Container"],
-      [class*="Header_SearchHeaderContainer"] {
+      header[class*="Header_Position__"],
+      [class*="Header_Container__"],
+      [class*="Header_SearchHeaderContainer__"] {
         background-color: ${hexWithAlpha(tokens?.tabbar || rawSurface, hasWallpaper ? 0.84 : 0.96)} !important;
         backdrop-filter: blur(14px);
       }
 
       .headerMenu, .moreMenu, .profileMenu, .dropdownContent__container, .dropdownMenu, .headerSearch__results, .dialog,
-      [class*="Modal_Modal"],
-      [class*="SearchBar_SearchBar"] {
+      [class*="Modal_Modal__"]:not([class*="Modal_PositionFull"]),
+      [class*="SearchBar_SearchBar__"] {
         background-color: ${rawSurface} !important;
         color: ${text} !important;
         border: 1px solid ${outlineColor !== 'transparent' ? outlineColor : `rgba(${textRgb}, 0.14)`} !important;
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
       }
 
-      [class*="SearchBar_SearchFieldInput"] {
+      [class*="Modal_Modal__"][class*="Modal_PositionFull"] {
+        background-color: ${tokens?.bg || rawSurface} !important;
+        border: none !important;
+        box-shadow: none !important;
+      }
+
+      [class*="SearchBar_SearchFieldInput__"] {
         color: ${text} !important;
       }
 
@@ -535,37 +541,37 @@
       }
 
       .playControls__bg, .playControls__inner,
-      [class*="NavBar_NavBarContainer"],
-      [class*="MiniPlayer_MiniPlayer"] {
+      [class*="NavBar_NavBarContainer__"],
+      [class*="MiniPlayer_MiniPlayer__"] {
         background-color: ${hexWithAlpha(tokens?.tabbar || rawSurface, hasWallpaper ? 0.88 : 0.98)} !important;
         backdrop-filter: blur(14px);
       }
 
-      [class*="FullPlayer_FullPlayer"] {
+      [class*="FullPlayer_FullPlayer__"] {
         background-color: ${tokens?.bg || rawSurface} !important;
         color: ${text} !important;
       }
 
       .header__navMenuItem.selected, .g-tabs-link.active, .sc-button-selected,
-      [class*="NavBar_NavBarLinkTitleActive"],
-      [class*="NavBar_NavBarLink"][aria-current="page"],
-      [class*="Tabs_TabNavItemActive"] {
+      [class*="NavBar_NavBarLinkTitleActive__"],
+      [class*="NavBar_NavBarLink__"][aria-current="page"],
+      [class*="Tabs_TabNavItemActive__"] {
         color: ${accent} !important;
         border-color: ${accent} !important;
       }
 
       .sc-button-cta, .sc-button-orange, .playbackTimeline__progressBar, .volume__sliderProgress,
-      [class*="MiniPlayer_MiniPlayerProgressBar"]::-webkit-progress-value {
+      [class*="MiniPlayer_MiniPlayerProgressBar__"]::-webkit-progress-value {
         background-color: ${accent} !important;
         border-color: ${accent} !important;
       }
-      [class*="MiniPlayer_MiniPlayerProgressBar"]::-moz-progress-bar {
+      [class*="MiniPlayer_MiniPlayerProgressBar__"]::-moz-progress-bar {
         background-color: ${accent} !important;
       }
 
       ${settings.cardsEnabled ? `
         .mixedSelectionModule, .sound__body, .trackItem, .l-sidebar-right, .modal__modal, .systemPlaylistHero,
-        [class*="Cell_CellLink"], [class*="PlayableHeader_Information"], [class*="TagsList_PillButton"] {
+        [class*="Cell_CellLink__"], [class*="PlayableHeader_Information__"], [class*="TagsList_PillButton__"] {
           background-color: ${cardSurface} !important;
           border: 1px solid ${outlineColor} !important;
           border-radius: ${radiusPx}px !important;

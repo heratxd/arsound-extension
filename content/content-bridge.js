@@ -577,11 +577,15 @@
   }
 
   function mountLyricsDrawer(drawer) {
-    const fullPlayer = isMobileWeb() ? document.querySelector('[class*="FullPlayer_FullPlayer"]') : null;
+    const fullPlayer = isMobileWeb() ? document.querySelector('[class*="FullPlayer_FullPlayer__"]') : null;
     if (fullPlayer) {
       drawer.classList.remove('arsound-lyrics-drawer--fixed');
       drawer.classList.add('arsound-lyrics-drawer--mobile-layer');
-      const footer = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerFooter"]');
+      const titleEl = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerTitle__"]');
+      if (titleEl && titleEl.offsetHeight > 0) {
+        drawer.style.top = `${Math.max(64, titleEl.offsetTop + titleEl.offsetHeight + 6)}px`;
+      }
+      const footer = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerFooter__"]');
       if (drawer.parentElement !== fullPlayer) {
         if (footer) fullPlayer.insertBefore(drawer, footer);
         else fullPlayer.appendChild(drawer);
@@ -591,13 +595,14 @@
       else document.getElementById('arsound-lyrics-playbar')?.remove();
       return;
     }
+    drawer.style.removeProperty('top');
     // Mobile FullPlayer was dismissed while inline lyrics were open -> close state cleanly
     if (drawer.classList.contains('arsound-lyrics-drawer--mobile-layer') && drawer.classList.contains('m-visible')) {
       closeLyricsDrawer();
       return;
     }
     drawer.classList.remove('arsound-lyrics-drawer--mobile-layer');
-    document.querySelectorAll('[class*="FullPlayer_FullPlayer"].arsound-lyrics-on').forEach((el) => el.classList.remove('arsound-lyrics-on'));
+    document.querySelectorAll('[class*="FullPlayer_FullPlayer__"].arsound-lyrics-on').forEach((el) => el.classList.remove('arsound-lyrics-on'));
     document.getElementById('arsound-lyrics-playbar')?.remove();
 
     const host = document.querySelector('.playControls__wrapper');
@@ -888,7 +893,8 @@
               ? 'синхр.'
               : 'без тайминга';
         const tag = `${data.source} (${kindLabel})`;
-        drawer.querySelector('#as-lyr-a').textContent = info.artist ? `${info.artist} · ${tag}` : tag;
+        const isInlineMobile = drawer.classList.contains('arsound-lyrics-drawer--mobile-layer');
+        drawer.querySelector('#as-lyr-a').textContent = isInlineMobile ? tag : (info.artist ? `${info.artist} · ${tag}` : tag);
       }
       if (data.instrumental) {
         body.innerHTML = '<div class="arsound-lyrics-state">Инструментальный трек</div>';
