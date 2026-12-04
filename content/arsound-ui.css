@@ -776,6 +776,9 @@
 
 .arsound-lyrics-drawer--fixed {
   position: fixed;
+  bottom: 116px;
+  right: 8px;
+  left: auto;
   z-index: 99990;
 }
 
@@ -791,21 +794,47 @@
 }
 
 .arsound-lyrics-queue {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--surface-color, var(--as-surface, #141418));
+  border: 1px solid var(--as-border, rgba(255, 255, 255, 0.12));
+  border-radius: var(--as-card-radius, 12px);
+  overflow: hidden;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
   color: var(--font-primary-color, var(--as-text, #f4f4f6));
 }
 
 .arsound-lyrics-panel {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  flex: none;
   border-bottom: 1px solid rgba(var(--sl-ink-rgb, 255, 255, 255), 0.08);
   gap: 8px;
 }
 
 .arsound-lyrics-head {
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
   cursor: default;
+}
+
+.arsound-lyrics-scrollOuter {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.arsound-lyrics-scrollInner {
+  flex: 1;
+  overflow-y: auto;
 }
 
 .arsound-lyrics-title {
@@ -1308,4 +1337,98 @@ html[data-arsound-smooth-ui="true"] .playableTile__playButton {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.arsound-fx-popover--mobile {
+  position: fixed;
+  bottom: 118px;
+  right: 8px;
+  z-index: 99995;
+}
+
+/* Mobile Web SoundCloud (m.soundcloud.com) controls */
+.arsound-mobile-btn {
+  padding: 5px 10px !important;
+  font-size: 12px !important;
+  height: 30px !important;
+  margin-right: 6px;
+}
+
+.arsound-mobile-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--primary-color, var(--as-text, #f4f4f6));
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+}
+
+.arsound-mobile-icon-btn.sc-button-selected,
+.arsound-mobile-full-act.sc-button-selected {
+  color: var(--as-accent, #ff5500) !important;
+}
+
+.arsound-mobile-full-act {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  min-width: 36px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.arsound-mobile-hero-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.arsound-mobile-cell-dl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 4px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--secondary-color, var(--as-muted, #aaa));
+  cursor: pointer;
+  flex: none;
+}
+
+.arsound-mobile-cell-dl:hover {
+  color: var(--as-accent, #ff5500);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.arsound-mobile-wave-li a svg {
+  width: 24px;
+  height: 24px;
+}
+
+@media (max-width: 600px) {
+  .arsound-settings-shell {
+    max-height: 92vh;
+    border-radius: 16px;
+  }
+  .as-mv-card {
+    max-width: calc(100vw - 16px);
+    max-height: 92vh;
+  }
+  .arsound-lyrics-drawer--fixed {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: min(65vh, 460px);
+    bottom: 112px;
+  }
 }

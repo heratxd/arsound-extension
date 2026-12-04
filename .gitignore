@@ -1,5 +1,6 @@
 dist/
 sc-source-pc/
+sc-source-mobile-web/
 *.har
 *.zip
 *.xpi

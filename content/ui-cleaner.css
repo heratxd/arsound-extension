@@ -13,7 +13,11 @@ html[data-arsound-hide-upsells="true"] [class*="upsell"],
 html[data-arsound-hide-upsells="true"] [class*="Upsell"],
 html[data-arsound-hide-upsells="true"] [data-test-id*="upsell"],
 html[data-arsound-hide-upsells="true"] .moreMenu li:has(> a[href*="checkout.soundcloud.com/go"]),
-html[data-arsound-hide-upsells="true"] .moreMenu li:has(> a[href="/pages/membership"]) {
+html[data-arsound-hide-upsells="true"] .moreMenu li:has(> a[href="/pages/membership"]),
+html[data-arsound-hide-upsells="true"] [class*="StoreLink_"],
+html[data-arsound-hide-upsells="true"] [class*="GoPlusUpsellBanner"],
+html[data-arsound-hide-upsells="true"] [data-testid="go-plus-upsell-message"],
+html[data-arsound-hide-upsells="true"] [class*="Header_RightContainer"] > button:not(.arsound-mobile-btn) {
   display: none !important;
 }
 
@@ -31,23 +35,30 @@ html[data-arsound-hide-comments="true"] .commentsList,
 html[data-arsound-hide-comments="true"] .commentForm,
 html[data-arsound-hide-comments="true"] .waveformCommentsNode,
 html[data-arsound-hide-comments="true"] .commentItem,
-html[data-arsound-hide-comments="true"] .listenEngagement__commentForm {
+html[data-arsound-hide-comments="true"] .listenEngagement__commentForm,
+html[data-arsound-hide-comments="true"] [class*="Comment_Comment"],
+html[data-arsound-hide-comments="true"] [data-testid="engagement-collection"] [aria-label="Comment"] {
   display: none !important;
 }
 
-/* Top Nav / BottomBar equivalent visibility */
-html[data-arsound-hide-nav-home="true"] nav.header__navWrapper a[data-menu-name="home"] {
+/* Top Nav / Mobile Bottom Bar visibility */
+html[data-arsound-hide-nav-home="true"] nav.header__navWrapper a[data-menu-name="home"],
+html[data-arsound-hide-nav-home="true"] [class*="NavBar_NavBarLinkItemWrapper"]:has(a[href$="/discover"]) {
   display: none !important;
 }
-html[data-arsound-hide-nav-feed="true"] nav.header__navWrapper a[data-menu-name="stream"] {
+html[data-arsound-hide-nav-feed="true"] nav.header__navWrapper a[data-menu-name="stream"],
+html[data-arsound-hide-nav-feed="true"] [class*="NavBar_NavBarLinkItemWrapper"]:has(a[href$="/feed"]) {
   display: none !important;
 }
-html[data-arsound-hide-nav-library="true"] nav.header__navWrapper a[data-menu-name="library"] {
+html[data-arsound-hide-nav-library="true"] nav.header__navWrapper a[data-menu-name="library"],
+html[data-arsound-hide-nav-library="true"] [class*="NavBar_NavBarLinkItemWrapper"]:has(a[href$="/you/library"]) {
   display: none !important;
 }
-html[data-arsound-hide-nav-wave="true"] .arsound-nav-wave-li {
+html[data-arsound-hide-nav-wave="true"] .arsound-nav-wave-li,
+html[data-arsound-hide-nav-wave="true"] .arsound-mobile-wave-li {
   display: none !important;
 }
-html[data-arsound-hide-nav-upload="true"] .header__soundInput {
+html[data-arsound-hide-nav-upload="true"] .header__soundInput,
+html[data-arsound-hide-upsells="true"] [class*="NavBar_NavBarLinkItemWrapper"]:has(a[href*="/download"]) {
   display: none !important;
 }

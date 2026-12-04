@@ -393,6 +393,45 @@
     return null;
   }
 
+  function findMobilePlayQueue() {
+    const roots = [
+      document.querySelector('[data-testid="miniplayer"]'),
+      document.querySelector('[class*="FullPlayer_FullPlayer"]'),
+      document.getElementById('__next')?.firstElementChild,
+      document.getElementById('__next')
+    ].filter(Boolean);
+
+    for (const el of roots) {
+      const fKey = Object.keys(el).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+      if (!fKey) continue;
+      // Walk up return pointers (for elements deep inside MiniPlayer/FullPlayer)
+      let cur = el[fKey];
+      let steps = 0;
+      while (cur && steps++ < 120) {
+        const v = cur.memoizedProps?.value;
+        if (v && typeof v.playSource === 'function' && typeof v.playCurrent === 'function' && typeof v.pause === 'function' && v.state && Array.isArray(v.state.items)) {
+          return v;
+        }
+        cur = cur.return;
+      }
+      // Walk down child BFS (from #__next root)
+      const q = [el[fKey]];
+      const seen = new Set();
+      while (q.length && seen.size < 350) {
+        const node = q.shift();
+        if (!node || seen.has(node)) continue;
+        seen.add(node);
+        const v = node.memoizedProps?.value;
+        if (v && typeof v.playSource === 'function' && typeof v.playCurrent === 'function' && typeof v.pause === 'function' && v.state && Array.isArray(v.state.items)) {
+          return v;
+        }
+        if (node.child) q.push(node.child);
+        if (node.sibling) q.push(node.sibling);
+      }
+    }
+    return null;
+  }
+
   window.addEventListener('message', async (event) => {
     if (event.source !== window || event.data?.source !== 'arsound-bridge') return;
     const { type, payload } = event.data;
@@ -416,9 +455,11 @@
         emitMediaTime(active);
       }
     } else if (type === 'ARSOUND_SKIP_NEXT') {
-      document.querySelector('.skipControl__next')?.click();
+      (document.querySelector('.skipControl__next') ||
+        document.querySelector('[class*="FullPlayer_FullPlayerNext"]'))?.click();
     } else if (type === 'ARSOUND_PAUSE_PLAYBACK') {
-      document.querySelector('.playControl.playing')?.click();
+      (document.querySelector('.playControl.playing') ||
+        document.querySelector('[data-testid="miniplayer-pause"], [data-testid="fullplayer-pause"]'))?.click();
     } else if (type === 'ARSOUND_WAVE_PLAY_NATIVE') {
       let ok = false;
       try {
@@ -454,6 +495,20 @@
               }
               ok = true;
             }
+          }
+        } else if (Array.isArray(payload?.tracks) && payload.tracks.length) {
+          const pq = findMobilePlayQueue();
+          if (pq && !pq.state?.useExternalPlayer) {
+            const startUrn = payload.startUrn || payload.tracks[0].urn;
+            const sources = [{ entity: 'tracks', urn: startUrn }];
+            const items = payload.tracks.map((t, i) => ({
+              urn: t.urn,
+              sources,
+              playContext: undefined,
+              playQueueSourceId: `arsound_wave_${Date.now()}_${i}`
+            }));
+            pq.playSource(sources, undefined, items, 'UI', startUrn);
+            ok = true;
           }
         }
       } catch {}

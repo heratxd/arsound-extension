@@ -41,7 +41,9 @@
   });
 
   function isWaveActuallyPlaying() {
-    if (nativeWaveActive) return Boolean(document.querySelector('.playControl.playing'));
+    if (nativeWaveActive) {
+      return Boolean(document.querySelector('.playControl.playing, [data-testid="miniplayer-pause"], [data-testid="fullplayer-pause"], [class*="ControlButton_ControlButton"][aria-label="Pause"]'));
+    }
     return !audio.paused;
   }
 
@@ -274,7 +276,7 @@
         }
         nativeWaveActive = false;
         // Fallback: pause native SoundCloud player and play in wave audio
-        document.querySelector('.playControl.playing')?.click();
+        document.querySelector('.playControl.playing, [data-testid="miniplayer-pause"], [data-testid="fullplayer-pause"]')?.click();
         const stream = await rpc('ARSOUND_RESOLVE_STREAM', { track: tr });
         if (mySeq !== playSeq) return;
 
@@ -453,7 +455,7 @@
       if (!waveTracks.length) {
         loadBatch(seedTrackUrl, true);
       } else if (nativeWaveActive) {
-        document.querySelector('.playControl')?.click();
+        document.querySelector('.playControl, [data-testid="miniplayer-pause"], [data-testid="miniplayer-play"], [data-testid="fullplayer-pause"], [data-testid="fullplayer-play"]')?.click();
         setTimeout(updatePlayBtn, 80);
       } else if (audio.paused) {
         if (waveIndex === -1) playIdx(0);

@@ -185,7 +185,10 @@
       existing?.remove();
       return;
     }
-    const host = document.querySelector('[data-test-id="home"]')?.parentElement || document.querySelector('.l-main .l-content');
+    const host =
+      document.querySelector('[data-test-id="home"]')?.parentElement ||
+      document.querySelector('.l-main .l-content') ||
+      document.querySelector('[class*="LayoutWrapper_AppBodyMain"]');
     if (!host) return;
     if (!existing) {
       const banner = document.createElement('div');
@@ -288,7 +291,10 @@
       let accent = browserTheme?.accent || null;
       if (!accent) {
         const artStyle = document.querySelector('.playbackSoundBadge__avatar span')?.style?.backgroundImage || '';
-        const artUrl = artStyle.replace(/^url\(["']?/, '').replace(/["']?\)$/, '');
+        const artUrl =
+          artStyle.replace(/^url\(["']?/, '').replace(/["']?\)$/, '') ||
+          document.querySelector('[class*="FullPlayer_FullPlayerArtworkImage"], [class*="MiniPlayer_MiniPlayerArtworkImage"]')?.src ||
+          '';
         accent = await extractAccentFromArtwork(artUrl);
       }
       if (!accent) accent = themeObj?.tokens?.accent || '#D0BCFF';
@@ -384,7 +390,8 @@
     const mutedRgb = hexToRgbTuple(muted);
 
     styleEl.textContent = `
-      :root, body.theme-dark, body.theme-light {
+      :root, body.theme-dark, body.theme-light,
+      [class*="ThemeRoot_"], [class*="ThemeDark_"], [class*="ThemeLight_"] {
         --as-bg: ${tokens?.bg || '#121212'};
         --as-surface: ${rawSurface};
         --as-surface-card: ${cardSurface};
@@ -476,7 +483,8 @@
         --mui-palette-text-secondary: ${muted} !important;
       }
 
-      body, #app, #__next, .l-container, .l-main, .l-content {
+      body, #app, #__next, .l-container, .l-main, .l-content,
+      [class*="LayoutWrapper_AppContainer"], [class*="LayoutWrapper_AppBody"] {
         background-color: ${bg} !important;
         color: ${text} !important;
         font-family: ${fontMain}, system-ui, sans-serif !important;
@@ -486,16 +494,25 @@
         background-color: ${tokens?.bg || '#121212'} !important;
       }
 
-      .header {
+      .header,
+      header[class*="Header_Position"],
+      [class*="Header_Container"],
+      [class*="Header_SearchHeaderContainer"] {
         background-color: ${hexWithAlpha(tokens?.tabbar || rawSurface, hasWallpaper ? 0.84 : 0.96)} !important;
         backdrop-filter: blur(14px);
       }
 
-      .headerMenu, .moreMenu, .profileMenu, .dropdownContent__container, .dropdownMenu, .headerSearch__results, .dialog {
+      .headerMenu, .moreMenu, .profileMenu, .dropdownContent__container, .dropdownMenu, .headerSearch__results, .dialog,
+      [class*="Modal_Modal"],
+      [class*="SearchBar_SearchBar"] {
         background-color: ${rawSurface} !important;
         color: ${text} !important;
         border: 1px solid ${outlineColor !== 'transparent' ? outlineColor : `rgba(${textRgb}, 0.14)`} !important;
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+      }
+
+      [class*="SearchBar_SearchFieldInput"] {
+        color: ${text} !important;
       }
 
       .headerMenu__list, .dropdownContent__header, .dropdownContent__listItem {
@@ -516,23 +533,38 @@
         color: ${accent} !important;
       }
 
-      .playControls__bg, .playControls__inner {
+      .playControls__bg, .playControls__inner,
+      [class*="NavBar_NavBarContainer"],
+      [class*="MiniPlayer_MiniPlayer"] {
         background-color: ${hexWithAlpha(tokens?.tabbar || rawSurface, hasWallpaper ? 0.88 : 0.98)} !important;
         backdrop-filter: blur(14px);
       }
 
-      .header__navMenuItem.selected, .g-tabs-link.active, .sc-button-selected {
+      [class*="FullPlayer_FullPlayer"] {
+        background-color: ${tokens?.bg || rawSurface} !important;
+        color: ${text} !important;
+      }
+
+      .header__navMenuItem.selected, .g-tabs-link.active, .sc-button-selected,
+      [class*="NavBar_NavBarLinkTitleActive"],
+      [class*="NavBar_NavBarLink"][aria-current="page"],
+      [class*="Tabs_TabNavItemActive"] {
         color: ${accent} !important;
         border-color: ${accent} !important;
       }
 
-      .sc-button-cta, .sc-button-orange, .playbackTimeline__progressBar, .volume__sliderProgress {
+      .sc-button-cta, .sc-button-orange, .playbackTimeline__progressBar, .volume__sliderProgress,
+      [class*="MiniPlayer_MiniPlayerProgressBar"]::-webkit-progress-value {
         background-color: ${accent} !important;
         border-color: ${accent} !important;
       }
+      [class*="MiniPlayer_MiniPlayerProgressBar"]::-moz-progress-bar {
+        background-color: ${accent} !important;
+      }
 
       ${settings.cardsEnabled ? `
-        .mixedSelectionModule, .sound__body, .trackItem, .l-sidebar-right, .modal__modal, .systemPlaylistHero {
+        .mixedSelectionModule, .sound__body, .trackItem, .l-sidebar-right, .modal__modal, .systemPlaylistHero,
+        [class*="Cell_CellLink"], [class*="PlayableHeader_Information"], [class*="TagsList_PillButton"] {
           background-color: ${cardSurface} !important;
           border: 1px solid ${outlineColor} !important;
           border-radius: ${radiusPx}px !important;

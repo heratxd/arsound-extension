@@ -210,15 +210,65 @@
     }
   }
 
+  function isMobileWeb() {
+    return location.hostname === 'm.soundcloud.com' ||
+      Boolean(document.querySelector('[class*="NavBar_NavBarContainer"], [data-testid="miniplayer"]'));
+  }
+
   function getPlayingTrackInfo() {
     const titleEl = document.querySelector('.playbackSoundBadge__titleLink');
     const artistEl = document.querySelector('.playbackSoundBadge__lightLink');
-    if (!titleEl) return null;
-    return {
-      url: new URL(titleEl.href, location.origin).toString(),
-      title: titleEl.title || titleEl.textContent?.trim() || '',
-      artist: artistEl?.title || artistEl?.textContent?.trim() || '',
-    };
+    if (titleEl) {
+      return {
+        url: new URL(titleEl.href, location.origin).toString(),
+        title: titleEl.title || titleEl.textContent?.trim() || '',
+        artist: artistEl?.title || artistEl?.textContent?.trim() || '',
+      };
+    }
+
+    // Mobile Web SoundCloud (m.soundcloud.com)
+    const fpTitle = document.querySelector('a[class*="FullPlayer_FullPlayerTrack"]');
+    const fpArtist = document.querySelector('a[class*="FullPlayer_FullPlayerArtistName"]');
+    if (fpTitle?.textContent?.trim()) {
+      return {
+        url: fpTitle.href ? new URL(fpTitle.href, location.origin).toString() : location.href,
+        title: fpTitle.textContent.trim(),
+        artist: fpArtist?.textContent?.trim() || '',
+      };
+    }
+
+    const mpTitle = document.querySelector('[class*="MiniPlayer_MiniPlayerTrack"]');
+    const mpArtist = document.querySelector('[class*="MiniPlayer_MiniPlayerArtist"]');
+    const mTitle = mpTitle?.textContent?.trim() || '';
+    const mArtist = mpArtist?.textContent?.trim() || '';
+    if (mTitle) {
+      let resolvedUrl = '';
+      const headerTitle = document.querySelector('[class*="PlayableHeader_Title"]')?.textContent?.trim();
+      if (headerTitle && headerTitle === mTitle) {
+        resolvedUrl = location.href;
+      } else {
+        for (const a of document.querySelectorAll('a[data-testid="cell-entity-link"], a[class*="Cell_CellLink"]')) {
+          const t = a.getAttribute('aria-label') || a.querySelector('[class*="Information_CellTitle"]')?.textContent?.trim();
+          if (t && t.trim() === mTitle && a.href) {
+            resolvedUrl = new URL(a.href, location.origin).toString();
+            break;
+          }
+        }
+      }
+      return {
+        url: resolvedUrl || `sc-mobile://${encodeURIComponent(mArtist)}/${encodeURIComponent(mTitle)}`,
+        title: mTitle,
+        artist: mArtist,
+        syntheticUrl: !resolvedUrl,
+      };
+    }
+
+    const phTitle = document.querySelector('[class*="PlayableHeader_Title"]')?.textContent?.trim();
+    const phArtist = document.querySelector('[class*="PlayableHeader_SubtitleLink"], [class*="PlayableHeader_Subtitle"]')?.textContent?.trim() || '';
+    if (phTitle) {
+      return { url: location.href, title: phTitle, artist: phArtist };
+    }
+    return null;
   }
 
   async function handleDislikeCurrent() {
@@ -226,9 +276,11 @@
     if (!info) return;
     try {
       let resolved = null;
-      try { resolved = await rpc('ARSOUND_RESOLVE_URL', { url: info.url }); } catch {}
+      if (!info.syntheticUrl && /^https?:\/\//.test(info.url || '')) {
+        try { resolved = await rpc('ARSOUND_RESOLVE_URL', { url: info.url }); } catch {}
+      }
       const res = await rpc('ARSOUND_ADD_DISLIKE', {
-        track: resolved?.id ? resolved : { id: info.url, title: info.title, artist: info.artist, permalink_url: info.url },
+        track: resolved?.id ? resolved : { id: info.url, title: info.title, artist: info.artist, permalink_url: info.syntheticUrl ? '' : info.url },
       });
       currentDislikedIds = res.dislikedIds;
       postToPage('ARSOUND_SYNC_STATE', { settings: currentSettings, dislikedIds: currentDislikedIds });
@@ -249,7 +301,16 @@
 
   function getCurrentTimeSec() {
     const el = document.querySelector('.playbackTimeline__timePassed span[aria-hidden="true"], .playbackTimeline__timePassed');
-    return parseTimeSec(el?.textContent);
+    if (el?.textContent?.trim()) return parseTimeSec(el.textContent);
+    const fpPos = document.querySelector('[class*="FullPlayer_FullPlayerCurrentPosition"]');
+    if (fpPos?.textContent?.trim()) return parseTimeSec(fpPos.textContent);
+    const mpProg = document.querySelector('progress[data-testid="miniplayer-progressbar"]');
+    if (mpProg && Number.isFinite(Number(mpProg.value)) && Number(mpProg.value) > 0) {
+      return Number(mpProg.value);
+    }
+    const fpProg = document.querySelector('[data-testid="fullplayer-progress"]');
+    const nowMs = fpProg ? Number(fpProg.getAttribute('aria-valuenow')) : NaN;
+    return Number.isFinite(nowMs) && nowMs > 0 ? nowMs / 1000 : 0;
   }
 
   function getTotalTimeSec() {
@@ -257,8 +318,20 @@
     const ariaMax = wrapper ? Number(wrapper.getAttribute('aria-valuemax')) : NaN;
     if (Number.isFinite(ariaMax) && ariaMax > 0) return ariaMax;
     const el = document.querySelector('.playbackTimeline__duration span[aria-hidden="true"], .playbackTimeline__duration');
-    const raw = String(el?.textContent || '').trim().replace(/^-/, '');
-    return parseTimeSec(raw);
+    if (el?.textContent?.trim()) {
+      const raw = String(el.textContent).trim().replace(/^-/, '');
+      const parsed = parseTimeSec(raw);
+      if (parsed > 0) return parsed;
+    }
+    const fpDur = document.querySelector('[class*="FullPlayer_FullPlayerDuration"]');
+    if (fpDur?.textContent?.trim()) return parseTimeSec(fpDur.textContent);
+    const mpProg = document.querySelector('progress[data-testid="miniplayer-progressbar"]');
+    if (mpProg && Number.isFinite(Number(mpProg.max)) && Number(mpProg.max) > 0) {
+      return Number(mpProg.max);
+    }
+    const fpProg = document.querySelector('[data-testid="fullplayer-progress"]');
+    const maxMs = fpProg ? Number(fpProg.getAttribute('aria-valuemax')) : NaN;
+    return Number.isFinite(maxMs) && maxMs > 0 ? maxMs / 1000 : 0;
   }
 
   // Local Stats tracker (>=30s or >=50% short track, supports replays & background tabs) + Monet dynamic artwork update
@@ -271,7 +344,9 @@
 
   function checkListenStats() {
     const info = getPlayingTrackInfo();
-    const isPlayingUi = Boolean(document.querySelector('.playControl.playing')) || (!mediaClock.paused && performance.now() - mediaClock.atMs < 4500);
+    const isPlayingUi = Boolean(
+      document.querySelector('.playControl.playing, [data-testid="miniplayer-pause"], [data-testid="fullplayer-pause"], [class*="ControlButton_ControlButton"][aria-label="Pause"]')
+    ) || (!mediaClock.paused && performance.now() - mediaClock.atMs < 4500);
     if (!info || !isPlayingUi) {
       lastStatsTickMs = 0;
       return;
@@ -318,7 +393,10 @@
 
   setInterval(() => {
     if (currentSettings?.theme === 'monet') {
-      const art = document.querySelector('.playbackSoundBadge__avatar span')?.style?.backgroundImage || '';
+      const art =
+        document.querySelector('.playbackSoundBadge__avatar span')?.style?.backgroundImage ||
+        document.querySelector('[class*="FullPlayer_FullPlayerArtworkImage"], [class*="MiniPlayer_MiniPlayerArtworkImage"]')?.src ||
+        '';
       if (art && art !== lastMonetArt) {
         lastMonetArt = art;
         window.__ARSOUND_APPLY_THEME__?.(currentSettings);
@@ -690,12 +768,14 @@
 
     try {
       let isrc = null;
-      try {
-        const cleanUrl = new URL(info.url);
-        cleanUrl.search = '';
-        const tr = await rpc('ARSOUND_RESOLVE_URL', { url: cleanUrl.toString() });
-        isrc = tr?.publisher_metadata?.isrc || null;
-      } catch {}
+      if (!info.syntheticUrl && /^https?:\/\//.test(info.url || '')) {
+        try {
+          const cleanUrl = new URL(info.url);
+          cleanUrl.search = '';
+          const tr = await rpc('ARSOUND_RESOLVE_URL', { url: cleanUrl.toString() });
+          isrc = tr?.publisher_metadata?.isrc || null;
+        } catch {}
+      }
       const data = await rpc('ARSOUND_FETCH_LYRICS', {
         artist: info.artist,
         title: info.title,
@@ -1032,9 +1112,48 @@
           openArsoundSettings();
         });
         li.appendChild(a);
-        if (settingsLink?.parentElement) targetList.insertBefore(li, settingsLink.parentElement);
-        else targetList.prepend(li);
+      if (settingsLink?.parentElement) targetList.insertBefore(li, settingsLink.parentElement);
+      else targetList.prepend(li);
       }
+    }
+
+    // 5. Mobile Web (m.soundcloud.com): header settings button + bottom NavBar "Волна" tab
+    const mobileHeaderRight = document.querySelector('[class*="Header_Position"] [class*="Header_RightContainer"]');
+    if (mobileHeaderRight && !mobileHeaderRight.querySelector('.arsound-mobile-settings-btn')) {
+      const mBtn = document.createElement('button');
+      mBtn.type = 'button';
+      mBtn.className = 'arsound-header-pill arsound-mobile-btn arsound-mobile-settings-btn';
+      mBtn.title = 'Настройки Arsound';
+      mBtn.innerHTML = `${window.__ARSOUND_LOGO_SVG__ ? window.__ARSOUND_LOGO_SVG__(14, 'var(--special-color, #4C9BFF)', 'currentColor', 34) : ''}<span>Arsound</span>`;
+      mBtn.addEventListener('click', () => openArsoundSettings());
+      mobileHeaderRight.prepend(mBtn);
+    }
+
+    const mobileNavList = document.querySelector('nav[class*="NavBar_NavBarContainer"] ul[class*="NavBar_NavBarList"]');
+    if (mobileNavList && !mobileNavList.querySelector('.arsound-mobile-wave-li')) {
+      const sampleLi = mobileNavList.querySelector('li');
+      const sampleLink = sampleLi?.querySelector('a');
+      const sampleTitle = sampleLi?.querySelector('p');
+      const sampleSvg = sampleLi?.querySelector('svg');
+      const li = document.createElement('li');
+      li.className = `${sampleLi?.className || ''} arsound-mobile-wave-li`.trim();
+      const a = document.createElement('a');
+      a.className = sampleLink?.className || '';
+      a.href = '#arsound-wave';
+      a.innerHTML = `
+        <svg class="${sampleSvg?.className?.baseVal || ''}" height="32" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path fill="currentColor" d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/>
+        </svg>
+        <p class="${sampleTitle?.className || ''}">Волна</p>
+      `;
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        openMyWave();
+      });
+      li.appendChild(a);
+      const feedLi = mobileNavList.querySelector('a[href$="/feed"]')?.closest('li');
+      if (feedLi?.nextSibling) mobileNavList.insertBefore(li, feedLi.nextSibling);
+      else mobileNavList.appendChild(li);
     }
   }
 
@@ -1135,7 +1254,13 @@
     };
 
     render();
-    (document.querySelector('.playControls__wrapper') || document.body).appendChild(pop);
+    const pcWrap = document.querySelector('.playControls__wrapper');
+    if (pcWrap) {
+      pcWrap.appendChild(pop);
+    } else {
+      pop.classList.add('arsound-fx-popover--mobile');
+      document.body.appendChild(pop);
+    }
     fxPopoverEl = pop;
   }
 
@@ -1179,10 +1304,94 @@
       const isOpen = Boolean(lyricsDrawerEl?.classList.contains('m-visible'));
       lyr.className = `sc-button-secondary sc-button sc-button-small sc-button-icon sc-button-responsive arsound-player-lyrics${isOpen ? ' sc-button-selected' : ''}`;
       lyr.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
-      lyr.title = 'Текст песни (SpicyLyrics / LRCLIB)';
+      lyr.title = 'Текст песни (SpicyLyrics / LRCLIB / Яндекс Музыка)';
       lyr.innerHTML = `<div>${MI_LYRICS}</div>`;
       lyr.addEventListener('click', toggleLyricsDrawer);
       actions.appendChild(lyr);
+    }
+  }
+
+  function injectMobilePlayerButtons() {
+    // 1. Mobile MiniPlayer controls bar
+    const miniControls = document.querySelector('[data-testid="miniplayer-controls"], [class*="MiniPlayer_MiniPlayerControls"]');
+    if (miniControls) {
+      const pauseBtn = miniControls.querySelector('[data-testid="miniplayer-pause"], [data-testid="miniplayer-play"], button[class*="IconButton_IconButton"]');
+      if (!miniControls.querySelector('.arsound-player-fx')) {
+        const fx = document.createElement('button');
+        fx.type = 'button';
+        fx.className = `arsound-mobile-icon-btn arsound-player-fx${isFxActive() ? ' sc-button-selected' : ''}`;
+        fx.title = 'Скорость / Бас / Реверб';
+        fx.innerHTML = MI_SPEED;
+        fx.addEventListener('click', (e) => { e.stopPropagation(); toggleFxPopover(); });
+        if (pauseBtn) miniControls.insertBefore(fx, pauseBtn);
+        else miniControls.prepend(fx);
+      } else {
+        syncFxButtonState();
+      }
+      if (currentSettings?.lyricsEnabled !== false && !miniControls.querySelector('.arsound-player-lyrics')) {
+        const lyr = document.createElement('button');
+        lyr.type = 'button';
+        const isOpen = Boolean(lyricsDrawerEl?.classList.contains('m-visible'));
+        lyr.className = `arsound-mobile-icon-btn arsound-player-lyrics${isOpen ? ' sc-button-selected' : ''}`;
+        lyr.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
+        lyr.title = 'Текст песни';
+        lyr.innerHTML = MI_LYRICS;
+        lyr.addEventListener('click', (e) => { e.stopPropagation(); toggleLyricsDrawer(); });
+        if (pauseBtn) miniControls.insertBefore(lyr, pauseBtn);
+        else miniControls.prepend(lyr);
+      }
+    }
+
+    // 2. Mobile FullPlayer actions row
+    const fullActions = document.querySelector('[class*="FullPlayer_FullPlayerActions"], [data-testid="fullplayer"] [data-testid="engagement-collection"]');
+    if (fullActions) {
+      const sampleItem = fullActions.querySelector('[class*="Engagement_EngagementItem"]');
+      const baseCls = sampleItem?.className || '';
+      if (currentSettings?.dislikeEnabled !== false && !fullActions.querySelector('.arsound-player-dislike')) {
+        const dis = document.createElement('div');
+        dis.setAttribute('role', 'button');
+        dis.tabIndex = 0;
+        dis.className = `${baseCls} arsound-player-dislike arsound-mobile-full-act`.trim();
+        dis.title = 'Не нравится';
+        dis.innerHTML = `${MI_HEART_BROKEN}`;
+        dis.addEventListener('click', handleDislikeCurrent);
+        fullActions.appendChild(dis);
+      }
+      if (!fullActions.querySelector('.arsound-player-fx')) {
+        const fx = document.createElement('div');
+        fx.setAttribute('role', 'button');
+        fx.tabIndex = 0;
+        fx.className = `${baseCls} arsound-player-fx arsound-mobile-full-act${isFxActive() ? ' sc-button-selected' : ''}`.trim();
+        fx.title = 'Скорость / Бас / Реверб';
+        fx.innerHTML = `${MI_SPEED}`;
+        fx.addEventListener('click', toggleFxPopover);
+        fullActions.appendChild(fx);
+      }
+      if (currentSettings?.lyricsEnabled !== false && !fullActions.querySelector('.arsound-player-lyrics')) {
+        const lyr = document.createElement('div');
+        lyr.setAttribute('role', 'button');
+        lyr.tabIndex = 0;
+        const isOpen = Boolean(lyricsDrawerEl?.classList.contains('m-visible'));
+        lyr.className = `${baseCls} arsound-player-lyrics arsound-mobile-full-act${isOpen ? ' sc-button-selected' : ''}`.trim();
+        lyr.title = 'Текст песни';
+        lyr.innerHTML = `${MI_LYRICS}`;
+        lyr.addEventListener('click', toggleLyricsDrawer);
+        fullActions.appendChild(lyr);
+      }
+      if (!fullActions.querySelector('.arsound-dl-fullplayer')) {
+        const dl = document.createElement('div');
+        dl.setAttribute('role', 'button');
+        dl.tabIndex = 0;
+        dl.className = `${baseCls} arsound-dl-fullplayer arsound-mobile-full-act`.trim();
+        dl.title = 'Скачать трек';
+        dl.innerHTML = `${MI_DOWNLOAD}`;
+        dl.addEventListener('click', () => {
+          const info = getPlayingTrackInfo();
+          if (info && !info.syntheticUrl) handleDownloadTrack(info.url, dl);
+          else showToast('Откройте страницу трека для скачивания', true);
+        });
+        fullActions.appendChild(dl);
+      }
     }
   }
 
@@ -1268,12 +1477,59 @@
       });
       act.appendChild(dl);
     }
+
+    // Mobile Web (m.soundcloud.com) track / playlist page engagement bar
+    const mobileHeaderInfo = document.querySelector('[class*="PlayableHeader_Information"]');
+    if (mobileHeaderInfo) {
+      const parentCol = mobileHeaderInfo.parentElement;
+      if (parentCol && !parentCol.querySelector('.arsound-mobile-hero-bar')) {
+        const bar = document.createElement('div');
+        bar.className = 'arsound-mobile-hero-bar';
+        const isPl = location.pathname.includes('/sets/') || location.pathname.includes('/likes');
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'as-theme-chip arsound-dl-hero';
+        dlBtn.innerHTML = `${MI_DOWNLOAD}<span>${isPl ? 'Скачать плейлист' : 'Скачать файл'}</span>`;
+        dlBtn.addEventListener('click', () => (isPl ? handleDownloadPlaylist(location.href) : handleDownloadTrack(location.href, dlBtn)));
+        bar.appendChild(dlBtn);
+
+        if (!isPl) {
+          const wBtn = document.createElement('button');
+          wBtn.type = 'button';
+          wBtn.className = 'as-theme-chip';
+          wBtn.innerHTML = `${MI_WAVE}<span>Волна по треку</span>`;
+          wBtn.addEventListener('click', () => openMyWave(location.href));
+          bar.appendChild(wBtn);
+        }
+        mobileHeaderInfo.insertAdjacentElement('afterend', bar);
+      }
+    }
+
+    // Mobile Web track list cells (likes / feed / playlists / search): inline download icon
+    for (const cell of document.querySelectorAll('[data-testid="cell-entity"]')) {
+      const link = cell.querySelector('a[data-testid="cell-entity-link"]');
+      if (!link?.href || cell.querySelector('.arsound-mobile-cell-dl')) continue;
+      const u = new URL(link.href, location.origin).toString();
+      if (!u.includes('soundcloud.com/')) continue;
+      const dl = document.createElement('button');
+      dl.type = 'button';
+      dl.className = 'arsound-mobile-cell-dl';
+      dl.title = 'Скачать (Arsound)';
+      dl.innerHTML = MI_DOWNLOAD;
+      dl.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (u.includes('/sets/')) handleDownloadPlaylist(u);
+        else handleDownloadTrack(u, dl);
+      });
+      cell.appendChild(dl);
+    }
   }
 
   const ytmPreviewAudio = new Audio();
   function injectYtMusicSearchSwitch() {
     if (!location.pathname.startsWith('/search')) return;
-    const host = document.querySelector('.l-main .l-content');
+    const host = document.querySelector('.l-main .l-content') || document.querySelector('[class*="LayoutWrapper_AppBodyMain"]');
     if (!host || host.querySelector('.arsound-search-switch')) return;
 
     const bar = document.createElement('div');
@@ -1298,14 +1554,14 @@
       scBtn.classList.add('active');
       ytmBtn.classList.remove('active');
       ytmBox.style.display = 'none';
-      const orig = host.querySelector('.searchList, .lazyLoadingList');
+      const orig = host.querySelector('.searchList, .lazyLoadingList, [class*="Tabs_TabContainer"]');
       if (orig) orig.style.display = '';
     });
 
     ytmBtn.addEventListener('click', async () => {
       ytmBtn.classList.add('active');
       scBtn.classList.remove('active');
-      const orig = host.querySelector('.searchList, .lazyLoadingList');
+      const orig = host.querySelector('.searchList, .lazyLoadingList, [class*="Tabs_TabContainer"]');
       if (orig) orig.style.display = 'none';
       ytmBox.style.display = 'flex';
 
@@ -1386,6 +1642,7 @@
       rafPending = false;
       injectHeaderNav();
       injectPlaybackBadgeButtons();
+      injectMobilePlayerButtons();
       injectHeroAndRowButtons();
       injectYtMusicSearchSwitch();
       ensureQueueDraggable();
