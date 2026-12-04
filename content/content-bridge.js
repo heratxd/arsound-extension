@@ -350,11 +350,15 @@
   let lastStatsTickMs = 0;
   let lastMonetArt = '';
 
-  function checkListenStats() {
-    const info = getPlayingTrackInfo();
-    const isPlayingUi = Boolean(
+  function isPlayerPlaying() {
+    return Boolean(
       document.querySelector('.playControl.playing, [data-testid="miniplayer-pause"], [data-testid="fullplayer-pause"], [class*="ControlButton_ControlButton"][aria-label="Pause"]')
     ) || (!mediaClock.paused && performance.now() - mediaClock.atMs < 4500);
+  }
+
+  function checkListenStats() {
+    const info = getPlayingTrackInfo();
+    const isPlayingUi = isPlayerPlaying();
     if (!info || !isPlayingUi) {
       lastStatsTickMs = 0;
       return;
@@ -413,6 +417,7 @@
     const info = getPlayingTrackInfo();
     if (lyricsDrawerEl?.classList.contains('m-visible')) {
       mountLyricsDrawer(lyricsDrawerEl);
+      syncLyricsPlayBar();
       if (info?.url && info.url !== lyricsLoadedUrl) {
         loadLyricsForCurrentTrack();
       }
@@ -444,7 +449,7 @@
   }
 
   function getSmoothTimeSec() {
-    const playing = Boolean(document.querySelector('.playControl.playing'));
+    const playing = isPlayerPlaying();
     const info = getPlayingTrackInfo();
     const now = performance.now();
     if (mediaClock.url && info?.url === mediaClock.url && mediaClock.atMs > 0 && now - mediaClock.atMs < 4500) {
@@ -482,22 +487,31 @@
   }
 
   function seekPlaybackTo(sec) {
+    if (sec < 0) return;
     const total = getTotalTimeSec();
     const wrapper = document.querySelector('.playbackTimeline__progressWrapper');
-    if (!wrapper || !total || sec < 0) return;
-    const rect = wrapper.getBoundingClientRect();
-    if (!rect.width) return;
-    const ratio = Math.max(0, Math.min(1, sec / total));
-    const x = rect.left + ratio * rect.width;
-    const y = rect.top + rect.height / 2;
-    for (const type of ['mousedown', 'mouseup', 'click']) {
-      wrapper.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+    if (wrapper && total > 0) {
+      const rect = wrapper.getBoundingClientRect();
+      if (rect.width) {
+        const ratio = Math.max(0, Math.min(1, sec / total));
+        const x = rect.left + ratio * rect.width;
+        const y = rect.top + rect.height / 2;
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+          wrapper.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+        }
+      }
+    } else {
+      postToPage('ARSOUND_SEEK_TO', { timeSec: sec });
     }
     mediaClock.timeSec = sec;
     mediaClock.atMs = performance.now();
   }
 
   function syncDrawerInkVars(drawer) {
+    if (drawer.classList.contains('arsound-lyrics-drawer--mobile-layer')) {
+      drawer.style.setProperty('--sl-ink-rgb', '255, 255, 255');
+      return;
+    }
     try {
       const rgbStr = getComputedStyle(drawer.querySelector('.arsound-lyrics-queue') || drawer).color || '';
       const m = rgbStr.match(/\d+/g);
@@ -520,7 +534,72 @@
     });
   }
 
+  let lyricsPlayBarEl = null;
+  let pendingMobileLyricsOpen = false;
+
+  function syncLyricsPlayBar() {
+    if (!lyricsPlayBarEl || !document.contains(lyricsPlayBarEl)) return;
+    const playing = isPlayerPlaying();
+    const glyph = lyricsPlayBarEl.querySelector('.as-lpb-glyph');
+    const lbl = lyricsPlayBarEl.querySelector('.as-lpb-lbl');
+    if (glyph) {
+      glyph.innerHTML = playing
+        ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+    }
+    if (lbl) lbl.textContent = playing ? 'Пауза' : 'Воспроизвести';
+  }
+
+  function ensureLyricsPlayBar(fullPlayer) {
+    if (!fullPlayer) return null;
+    if (lyricsPlayBarEl && lyricsPlayBarEl.parentElement === fullPlayer) {
+      syncLyricsPlayBar();
+      return lyricsPlayBarEl;
+    }
+    document.getElementById('arsound-lyrics-playbar')?.remove();
+    const bar = document.createElement('button');
+    bar.type = 'button';
+    bar.id = 'arsound-lyrics-playbar';
+    bar.className = 'arsound-lyrics-playbar';
+    bar.innerHTML = '<span class="as-lpb-glyph"></span><span class="as-lpb-lbl">Пауза</span>';
+    bar.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const ctrl = document.querySelector('[data-testid="fullplayer-pause"], [data-testid="fullplayer-play"], [data-testid="miniplayer-pause"], [data-testid="miniplayer-play"]');
+      ctrl?.click();
+      setTimeout(syncLyricsPlayBar, 60);
+    });
+    const footer = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerFooter"]');
+    if (footer) fullPlayer.insertBefore(bar, footer);
+    else fullPlayer.appendChild(bar);
+    lyricsPlayBarEl = bar;
+    syncLyricsPlayBar();
+    return bar;
+  }
+
   function mountLyricsDrawer(drawer) {
+    const fullPlayer = isMobileWeb() ? document.querySelector('[class*="FullPlayer_FullPlayer"]') : null;
+    if (fullPlayer) {
+      drawer.classList.remove('arsound-lyrics-drawer--fixed');
+      drawer.classList.add('arsound-lyrics-drawer--mobile-layer');
+      const footer = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerFooter"]');
+      if (drawer.parentElement !== fullPlayer) {
+        if (footer) fullPlayer.insertBefore(drawer, footer);
+        else fullPlayer.appendChild(drawer);
+      }
+      fullPlayer.classList.toggle('arsound-lyrics-on', drawer.classList.contains('m-visible'));
+      if (drawer.classList.contains('m-visible')) ensureLyricsPlayBar(fullPlayer);
+      else document.getElementById('arsound-lyrics-playbar')?.remove();
+      return;
+    }
+    // Mobile FullPlayer was dismissed while inline lyrics were open -> close state cleanly
+    if (drawer.classList.contains('arsound-lyrics-drawer--mobile-layer') && drawer.classList.contains('m-visible')) {
+      closeLyricsDrawer();
+      return;
+    }
+    drawer.classList.remove('arsound-lyrics-drawer--mobile-layer');
+    document.querySelectorAll('[class*="FullPlayer_FullPlayer"].arsound-lyrics-on').forEach((el) => el.classList.remove('arsound-lyrics-on'));
+    document.getElementById('arsound-lyrics-playbar')?.remove();
+
     const host = document.querySelector('.playControls__wrapper');
     if (host) {
       drawer.classList.remove('arsound-lyrics-drawer--fixed');
@@ -637,7 +716,10 @@
 
   function closeLyricsDrawer() {
     stopLyricsRaf();
+    pendingMobileLyricsOpen = false;
     lyricsDrawerEl?.classList.remove('m-visible');
+    document.querySelectorAll('[class*="FullPlayer_FullPlayer"].arsound-lyrics-on').forEach((el) => el.classList.remove('arsound-lyrics-on'));
+    document.getElementById('arsound-lyrics-playbar')?.remove();
     setLyricsButtonActive(false);
   }
 
@@ -997,9 +1079,11 @@
             lyricsActiveIdx = activeLeadIdx;
             if (activeLeadIdx >= 0 && lyricsAutoScroll && Date.now() > lyricsUserScrollPauseUntil) {
               const target = timelineItems[activeLeadIdx].el;
-              body.scrollTo({ top: Math.max(0, target.offsetTop - body.clientHeight * 0.34), behavior: 'smooth' });
+              const focusFrac = drawer.classList.contains('arsound-lyrics-drawer--mobile-layer') ? 0.40 : 0.34;
+              body.scrollTo({ top: Math.max(0, target.offsetTop - body.clientHeight * focusFrac), behavior: 'smooth' });
             }
           }
+          if (lyricsPlayBarEl) syncLyricsPlayBar();
           lyricsRafId = requestAnimationFrame(renderFrame);
         };
         lyricsRafId = requestAnimationFrame(renderFrame);
@@ -1039,9 +1123,20 @@
       showToast('Сейчас ничего не играет', true);
       return;
     }
+    if (isMobileWeb() && !document.querySelector('[class*="FullPlayer_FullPlayer"]')) {
+      const opener = document.querySelector('[class*="MiniPlayer_MiniPlayerLink"]');
+      if (opener) {
+        pendingMobileLyricsOpen = true;
+        opener.click();
+        return;
+      }
+    }
+    pendingMobileLyricsOpen = false;
     const drawer = ensureLyricsDrawer();
     void drawer.offsetWidth;
     drawer.classList.add('m-visible');
+    mountLyricsDrawer(drawer);
+    syncDrawerInkVars(drawer);
     setLyricsButtonActive(true);
     loadLyricsForCurrentTrack(info.url !== lyricsLoadedUrl);
   }
@@ -1383,14 +1478,16 @@
     const fullActions = document.querySelector('[class*="FullPlayer_FullPlayerActions"], [data-testid="fullplayer"] [data-testid="engagement-collection"]');
     if (fullActions) {
       const sampleItem = fullActions.querySelector('[class*="Engagement_EngagementItem"]');
+      const sampleLbl = sampleItem?.querySelector('[class*="Engagement_EngagementLabel"]');
       const baseCls = sampleItem?.className || '';
+      const lblCls = sampleLbl?.className || 'arsound-mobile-eng-lbl';
       if (currentSettings?.dislikeEnabled !== false && !fullActions.querySelector('.arsound-player-dislike')) {
         const dis = document.createElement('div');
         dis.setAttribute('role', 'button');
         dis.tabIndex = 0;
         dis.className = `${baseCls} arsound-player-dislike arsound-mobile-full-act`.trim();
         dis.title = 'Не нравится';
-        dis.innerHTML = `${MI_HEART_BROKEN}`;
+        dis.innerHTML = `${MI_HEART_BROKEN}<div class="${lblCls}">Скрыть</div>`;
         dis.addEventListener('click', handleDislikeCurrent);
         fullActions.appendChild(dis);
       }
@@ -1400,7 +1497,7 @@
         fx.tabIndex = 0;
         fx.className = `${baseCls} arsound-player-fx arsound-mobile-full-act${isFxActive() ? ' sc-button-selected' : ''}`.trim();
         fx.title = 'Скорость / Бас / Реверб';
-        fx.innerHTML = `${MI_SPEED}`;
+        fx.innerHTML = `${MI_SPEED}<div class="${lblCls}">FX</div>`;
         fx.addEventListener('click', toggleFxPopover);
         fullActions.appendChild(fx);
       }
@@ -1411,7 +1508,7 @@
         const isOpen = Boolean(lyricsDrawerEl?.classList.contains('m-visible'));
         lyr.className = `${baseCls} arsound-player-lyrics arsound-mobile-full-act${isOpen ? ' sc-button-selected' : ''}`.trim();
         lyr.title = 'Текст песни';
-        lyr.innerHTML = `${MI_LYRICS}`;
+        lyr.innerHTML = `${MI_LYRICS}<div class="${lblCls}">Текст</div>`;
         lyr.addEventListener('click', toggleLyricsDrawer);
         fullActions.appendChild(lyr);
       }
@@ -1421,7 +1518,7 @@
         dl.tabIndex = 0;
         dl.className = `${baseCls} arsound-dl-fullplayer arsound-mobile-full-act`.trim();
         dl.title = 'Скачать трек';
-        dl.innerHTML = `${MI_DOWNLOAD}`;
+        dl.innerHTML = `${MI_DOWNLOAD}<div class="${lblCls}">Скачать</div>`;
         dl.addEventListener('click', () => {
           const info = getPlayingTrackInfo();
           if (info && !info.syntheticUrl) handleDownloadTrack(info.url, dl);
@@ -1683,6 +1780,13 @@
       injectHeroAndRowButtons();
       injectYtMusicSearchSwitch();
       ensureQueueDraggable();
+      if (pendingMobileLyricsOpen && document.querySelector('[class*="FullPlayer_FullPlayer"]')) {
+        pendingMobileLyricsOpen = false;
+        toggleLyricsDrawer();
+      } else if (lyricsDrawerEl?.classList.contains('m-visible')) {
+        mountLyricsDrawer(lyricsDrawerEl);
+        syncDrawerInkVars(lyricsDrawerEl);
+      }
     });
   }
 

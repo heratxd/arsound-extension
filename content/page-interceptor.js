@@ -460,6 +460,16 @@
     } else if (type === 'ARSOUND_PAUSE_PLAYBACK') {
       (document.querySelector('.playControl.playing') ||
         document.querySelector('[data-testid="miniplayer-pause"], [data-testid="fullplayer-pause"]'))?.click();
+    } else if (type === 'ARSOUND_SEEK_TO') {
+      const targetSec = Number(payload?.timeSec);
+      if (Number.isFinite(targetSec) && targetSec >= 0) {
+        const list = getAllMedia();
+        const active = list.find((el) => !el.paused) || list.find((el) => el.duration > 0) || list[0];
+        if (active) {
+          try { active.currentTime = targetSec; } catch {}
+          emitMediaTime(active);
+        }
+      }
     } else if (type === 'ARSOUND_WAVE_PLAY_NATIVE') {
       let ok = false;
       try {
