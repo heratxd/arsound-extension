@@ -1459,7 +1459,7 @@ html[data-arsound-smooth-ui="true"] .playableTile__playButton {
    Arsound Mobile FullPlayer Redesign (optional via mobileNewPlayer setting)
    ============================================================================ */
 [class*="FullPlayer_FullPlayer__"] [class*="FullPlayer_FullPlayerArtworkImage__"] {
-  transition: filter 0.34s cubic-bezier(0.2, 0, 0, 1), transform 0.34s cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 0.22s ease;
   transform-origin: center center;
 }
 
@@ -1551,8 +1551,8 @@ html[data-arsound-mobile-new-player="true"] [class*="FullPlayer_FullPlayer__"] [
 
 /* Blurred cover + readable title + hidden center controls when inline LyricsLayer is open (works with OR without new player) */
 [class*="FullPlayer_FullPlayer__"].arsound-lyrics-on [class*="FullPlayer_FullPlayerArtworkImage__"] {
-  filter: blur(22px) brightness(0.56) saturate(1.15);
-  transform: scale(1.12);
+  filter: blur(18px) brightness(0.56) saturate(1.15);
+  transform: scale(1.08);
 }
 
 [class*="FullPlayer_FullPlayer__"].arsound-lyrics-on [class*="FullPlayer_FullPlayerArtworkOverlay__"] {
@@ -1571,7 +1571,7 @@ html[data-arsound-mobile-new-player="true"] [class*="FullPlayer_FullPlayer__"] [
 [class*="FullPlayer_FullPlayer__"].arsound-lyrics-on [class*="FullPlayer_FullPlayerControls__"] {
   opacity: 0 !important;
   pointer-events: none !important;
-  transform: translateY(-50%) scale(0.94);
+  transition: opacity 0.14s ease !important;
 }
 
 /* Inline LyricsLayer inside FullPlayer */
@@ -1586,13 +1586,15 @@ html[data-arsound-mobile-new-player="true"] [class*="FullPlayer_FullPlayer__"] [
   height: auto !important;
   max-height: none !important;
   z-index: 4;
-  transform: translateY(18px);
+  transform: translate3d(0, 10px, 0);
   translate: none !important;
+  transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.2, 0, 0, 1) !important;
+  will-change: opacity, transform;
   --sl-ink-rgb: 255, 255, 255;
 }
 
 .arsound-lyrics-drawer--mobile-layer.m-visible {
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
 }
 
 .arsound-lyrics-drawer--mobile-layer .arsound-lyrics-queue {
@@ -1621,10 +1623,9 @@ html[data-arsound-mobile-new-player="true"] [class*="FullPlayer_FullPlayer__"] [
 
 .arsound-lyrics-drawer--mobile-layer .arsound-lyrics-action,
 .arsound-lyrics-drawer--mobile-layer #as-lyr-close {
-  background: rgba(18, 20, 26, 0.54) !important;
+  background: rgba(18, 20, 26, 0.72) !important;
   color: #ffffff !important;
-  border: 1px solid rgba(255, 255, 255, 0.2) !important;
-  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1687,16 +1688,15 @@ html[data-arsound-mobile-new-player="true"] [class*="FullPlayer_FullPlayer__"] [
   justify-content: center;
   gap: 10px;
   border-radius: 22px;
-  background: rgba(22, 22, 28, 0.84);
+  background: rgba(20, 22, 28, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.24);
   color: #ffffff;
   font-size: 14.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  backdrop-filter: blur(14px);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
   cursor: pointer;
-  animation: as-fade-in 0.24s cubic-bezier(0.2, 0, 0, 1);
+  animation: as-fade-in 0.16s ease-out;
 }
 
 .arsound-lyrics-playbar:active {

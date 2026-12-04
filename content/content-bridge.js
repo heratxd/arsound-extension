@@ -568,9 +568,7 @@
       ctrl?.click();
       setTimeout(syncLyricsPlayBar, 60);
     });
-    const footer = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerFooter"]');
-    if (footer) fullPlayer.insertBefore(bar, footer);
-    else fullPlayer.appendChild(bar);
+    fullPlayer.appendChild(bar);
     lyricsPlayBarEl = bar;
     syncLyricsPlayBar();
     return bar;
@@ -579,20 +577,22 @@
   function mountLyricsDrawer(drawer) {
     const fullPlayer = isMobileWeb() ? document.querySelector('[class*="FullPlayer_FullPlayer__"]') : null;
     if (fullPlayer) {
-      drawer.classList.remove('arsound-lyrics-drawer--fixed');
-      drawer.classList.add('arsound-lyrics-drawer--mobile-layer');
-      const titleEl = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerTitle__"]');
-      if (titleEl && titleEl.offsetHeight > 0) {
-        drawer.style.top = `${Math.max(64, titleEl.offsetTop + titleEl.offsetHeight + 6)}px`;
-      }
-      const footer = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerFooter__"]');
       if (drawer.parentElement !== fullPlayer) {
-        if (footer) fullPlayer.insertBefore(drawer, footer);
-        else fullPlayer.appendChild(drawer);
+        fullPlayer.appendChild(drawer);
       }
-      fullPlayer.classList.toggle('arsound-lyrics-on', drawer.classList.contains('m-visible'));
-      if (drawer.classList.contains('m-visible')) ensureLyricsPlayBar(fullPlayer);
-      else document.getElementById('arsound-lyrics-playbar')?.remove();
+      if (drawer.classList.contains('m-visible')) {
+        drawer.classList.remove('arsound-lyrics-drawer--fixed');
+        drawer.classList.add('arsound-lyrics-drawer--mobile-layer');
+        const titleEl = fullPlayer.querySelector('[class*="FullPlayer_FullPlayerTitle__"]');
+        if (titleEl && titleEl.offsetHeight > 0) {
+          drawer.style.top = `${Math.max(64, titleEl.offsetTop + titleEl.offsetHeight + 6)}px`;
+        }
+        fullPlayer.classList.add('arsound-lyrics-on');
+        ensureLyricsPlayBar(fullPlayer);
+      } else {
+        fullPlayer.classList.remove('arsound-lyrics-on');
+        document.getElementById('arsound-lyrics-playbar')?.remove();
+      }
       return;
     }
     drawer.style.removeProperty('top');
@@ -722,8 +722,10 @@
   function closeLyricsDrawer() {
     stopLyricsRaf();
     pendingMobileLyricsOpen = false;
-    lyricsDrawerEl?.classList.remove('m-visible');
-    document.querySelectorAll('[class*="FullPlayer_FullPlayer"].arsound-lyrics-on').forEach((el) => el.classList.remove('arsound-lyrics-on'));
+    if (lyricsDrawerEl?.classList.contains('m-visible')) {
+      lyricsDrawerEl.classList.remove('m-visible');
+    }
+    document.querySelectorAll('[class*="FullPlayer_FullPlayer__"].arsound-lyrics-on').forEach((el) => el.classList.remove('arsound-lyrics-on'));
     document.getElementById('arsound-lyrics-playbar')?.remove();
     setLyricsButtonActive(false);
   }
@@ -1129,7 +1131,7 @@
       showToast('Сейчас ничего не играет', true);
       return;
     }
-    if (isMobileWeb() && !document.querySelector('[class*="FullPlayer_FullPlayer"]')) {
+    if (isMobileWeb() && !document.querySelector('[class*="FullPlayer_FullPlayer__"]')) {
       const opener = document.querySelector('[class*="MiniPlayer_MiniPlayerLink"]');
       if (opener) {
         pendingMobileLyricsOpen = true;
@@ -1775,28 +1777,45 @@
   }
 
   let rafPending = false;
-  function scheduleInject() {
+  let lastInjectMs = 0;
+  function scheduleInject(mutations) {
+    if (Array.isArray(mutations) && mutations.length) {
+      const onlyInternal = mutations.every((m) => {
+        const t = m.target;
+        return t?.closest?.('#arsound-lyrics-drawer, #arsound-settings-modal, #arsound-settings-page, #arsound-fx-popover, .arsound-wave-modal, #arsound-lyrics-playbar');
+      });
+      if (onlyInternal) return;
+    }
     if (rafPending) return;
+    const now = performance.now();
+    if (now - lastInjectMs < 120) {
+      rafPending = true;
+      setTimeout(() => {
+        rafPending = false;
+        scheduleInject();
+      }, 120);
+      return;
+    }
     rafPending = true;
     requestAnimationFrame(() => {
       rafPending = false;
+      lastInjectMs = performance.now();
       injectHeaderNav();
       injectPlaybackBadgeButtons();
       injectMobilePlayerButtons();
       injectHeroAndRowButtons();
       injectYtMusicSearchSwitch();
       ensureQueueDraggable();
-      if (pendingMobileLyricsOpen && document.querySelector('[class*="FullPlayer_FullPlayer"]')) {
+      if (pendingMobileLyricsOpen && document.querySelector('[class*="FullPlayer_FullPlayer__"]')) {
         pendingMobileLyricsOpen = false;
         toggleLyricsDrawer();
       } else if (lyricsDrawerEl?.classList.contains('m-visible')) {
         mountLyricsDrawer(lyricsDrawerEl);
-        syncDrawerInkVars(lyricsDrawerEl);
       }
     });
   }
 
-  new MutationObserver(scheduleInject).observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver((muts) => scheduleInject(muts)).observe(document.documentElement, { childList: true, subtree: true });
   syncState().then(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('arsound') === 'settings') {
