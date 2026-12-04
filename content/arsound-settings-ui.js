@@ -168,28 +168,56 @@
   window.__ARSOUND_LOGO_SVG__ = (size = 18, accent = 'var(--special-color, #4C9BFF)', letter = 'currentColor', strokeWidth = 36) =>
     `<svg viewBox="0 0 512 512" width="${size}" height="${size}" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M30.2 17.8 L430 17.8 L439.7 18.5 L451.7 21.1 L462.6 25.6 L469.8 30.3 L474.9 34.9 L480.9 42.5 L485.2 51.2 L487.5 60.5 L488 69.5 L486.7 79.7 L483.9 88.8 L479.4 98.3 L468.1 113.9 L344.4 247.1 M252.9 138.9 L252.8 168.5 L251.1 197 L247.9 223.2 L244.4 243 L238.4 267.6 L228.7 296.6 L219.2 318.9 L207.4 341.5 L198.1 356.8 L183.4 377.5 L167.4 397.1 L149.4 416.4 L123.7 440.1 L100.6 458.8 L75.7 476.8 L49.1 494.2" stroke="${letter}" stroke-width="${strokeWidth}"/><path d="M30.2 65.2 L428.2 65.2 L434.9 65.7 L440.6 67.4 L438.5 74.4 L432.8 82.3 L309.7 214.8 M205.5 139.9 L205.6 160.3 L204 191.7 L201.3 214.9 L197.1 237.7 L190 264.2 L182.5 284.7 L173.5 304.5 L163 323.6 L150.9 341.8 L137.5 359.2 L125.9 372.5 L109.5 389.1 L86.9 409.2 L65.5 425.9 L48.9 437.8 L24 454" stroke="${accent}" stroke-width="${strokeWidth}"/></svg>`;
 
-  window.__ARSOUND_OPEN_SETTINGS__ = async function (ctx, initialSection = null) {
+  window.__ARSOUND_OPEN_SETTINGS__ = async function (ctx, initialSection = null, options = {}) {
     const { rpc, showToast, getSettings, setSettings, getDislikedTracks } = ctx;
     const themes = (await window.__ARSOUND_GET_THEMES__?.()) || [];
-    const existing = document.getElementById('arsound-settings-modal');
-    if (existing) existing.remove();
+    document.getElementById('arsound-settings-modal')?.remove();
+    document.getElementById('arsound-settings-page')?.remove();
 
-    const modal = document.createElement('div');
-    modal.id = 'arsound-settings-modal';
-    modal.className = 'arsound-wave-modal';
-    modal.innerHTML = `
-      <div class="arsound-settings-shell">
+    const inlineHost = options?.inlineHost || null;
+    const inlineOrigChildren = inlineHost ? [...inlineHost.children].filter((el) => el.id !== 'arsound-settings-page') : [];
+    const closeSettingsView = () => {
+      rootEl.remove();
+      if (inlineHost) {
+        inlineOrigChildren.forEach((el) => {
+          el.style.display = el.dataset.asPrevDisplay ?? '';
+          delete el.dataset.asPrevDisplay;
+        });
+        if (location.hash === '#arsound') {
+          history.replaceState(null, '', location.pathname + location.search);
+        }
+      }
+    };
+
+    const rootEl = document.createElement('div');
+    if (inlineHost) {
+      rootEl.id = 'arsound-settings-page';
+      rootEl.className = 'arsound-settings-page';
+      inlineOrigChildren.forEach((el) => {
+        el.dataset.asPrevDisplay = el.style.display || '';
+        el.style.display = 'none';
+      });
+      inlineHost.appendChild(rootEl);
+    } else {
+      rootEl.id = 'arsound-settings-modal';
+      rootEl.className = 'arsound-wave-modal';
+      document.body.appendChild(rootEl);
+      rootEl.addEventListener('click', (e) => { if (e.target === rootEl) closeSettingsView(); });
+    }
+
+    rootEl.innerHTML = `
+      <div class="${inlineHost ? 'arsound-settings-shell arsound-settings-shell--inline' : 'arsound-settings-shell'}">
         <div class="as-top-glow"></div>
         <div class="arsound-settings-top">
           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            <button id="as-back" class="arsound-icon-btn" style="display:none;" title="Назад">←</button>
+            <button id="as-back" class="arsound-icon-btn" style="display:${inlineHost ? 'inline-flex' : 'none'};" title="Назад">←</button>
             <span id="as-brand-badge" class="as-brand-badge">${window.__ARSOUND_LOGO_SVG__(18, 'rgba(255,255,255,0.68)', '#ffffff', 38)}</span>
             <div id="as-title" style="font-size:20px;font-weight:800;letter-spacing:-0.02em;font-family:var(--as-heading-font,inherit);">Arsound</div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex:1;justify-content:flex-end;">
             <input id="as-search-input" type="text" placeholder="Поиск по настройкам..." style="display:none;max-width:240px;width:100%;" class="as-input">
             <button id="as-search-btn" class="arsound-icon-btn" title="Поиск по настройкам">${ICONS.search}</button>
-            <button id="as-close" class="arsound-icon-btn" title="Закрыть">✕</button>
+            <button id="as-close" class="arsound-icon-btn" style="display:${inlineHost ? 'none' : 'inline-flex'};" title="Закрыть">✕</button>
           </div>
         </div>
         <div id="as-search-results" class="arsound-settings-body" style="display:none;"></div>
@@ -197,9 +225,8 @@
       </div>
     `;
 
-    document.body.appendChild(modal);
-    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
-    modal.querySelector('#as-close').addEventListener('click', () => modal.remove());
+    const modal = rootEl;
+    modal.querySelector('#as-close').addEventListener('click', closeSettingsView);
 
     const backBtn = modal.querySelector('#as-back');
     const badgeEl = modal.querySelector('#as-brand-badge');
@@ -336,8 +363,10 @@
       return row;
     }
 
+    let inSubSection = false;
     async function renderHome() {
-      backBtn.style.display = 'none';
+      inSubSection = false;
+      backBtn.style.display = inlineHost ? 'inline-flex' : 'none';
       badgeEl.style.display = 'inline-grid';
       titleEl.textContent = 'Arsound';
       bodyEl.innerHTML = '';
@@ -379,7 +408,7 @@
           rows: [
             { sec: 'ads', icon: 'ads', title: 'Реклама и подписка', sub: `Блок рекламы: ${s.blockPlaybackAds ? 'вкл' : 'выкл'}` },
             { sec: 'privacy', icon: 'privacy', title: 'Батарея и конфиденциальность', sub: `Телеметрия: ${s.telemetryEnabled ? 'вкл' : 'выкл'}` },
-            { sec: 'updates', icon: 'update', title: 'Обновления и данные', sub: 'Версия 1.0.0 · резервная копия JSON' },
+            { sec: 'updates', icon: 'update', title: 'Обновления и данные', sub: `Версия ${(globalThis.browser ?? globalThis.chrome)?.runtime?.getManifest?.()?.version || '1.0.1'} · резервная копия JSON` },
           ],
         },
       ];
@@ -398,6 +427,7 @@
     }
 
     async function openSection(secId, highlightId = null) {
+      inSubSection = true;
       backBtn.style.display = 'inline-flex';
       badgeEl.style.display = 'none';
       bodyEl.innerHTML = '';
@@ -1193,7 +1223,10 @@
       }
     }
 
-    backBtn.addEventListener('click', renderHome);
+    backBtn.addEventListener('click', () => {
+      if (inSubSection) renderHome();
+      else if (inlineHost) closeSettingsView();
+    });
     searchBtn.addEventListener('click', () => {
       const open = searchInput.style.display === 'none';
       searchInput.style.display = open ? 'block' : 'none';

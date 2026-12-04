@@ -17,7 +17,7 @@ html[data-arsound-hide-upsells="true"] .moreMenu li:has(> a[href="/pages/members
 html[data-arsound-hide-upsells="true"] [class*="StoreLink_"],
 html[data-arsound-hide-upsells="true"] [class*="GoPlusUpsellBanner"],
 html[data-arsound-hide-upsells="true"] [data-testid="go-plus-upsell-message"],
-html[data-arsound-hide-upsells="true"] [class*="Header_RightContainer"] > button:not(.arsound-mobile-btn) {
+html[data-arsound-hide-upsells="true"] [class*="Header_RightContainer"] > button {
   display: none !important;
 }
 

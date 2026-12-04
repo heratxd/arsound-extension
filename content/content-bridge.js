@@ -117,9 +117,13 @@
       window.__ARSOUND_PAUSE_WAVE__?.();
       showToast('Таймер сна: воспроизведение остановлено');
     } else if (msg?.type === 'ARSOUND_OPEN_SETTINGS') {
-      const existing = document.getElementById('arsound-settings-modal');
-      if (msg.payload?.toggle && existing) existing.remove();
-      else openArsoundSettings(msg.payload?.section || null);
+      const existing = document.getElementById('arsound-settings-modal') || document.getElementById('arsound-settings-page');
+      if (msg.payload?.toggle && existing) {
+        if (existing.id === 'arsound-settings-page') existing.querySelector('#as-back')?.click();
+        else existing.remove();
+      } else {
+        openArsoundSettings(msg.payload?.section || null);
+      }
     } else if (msg?.type === 'ARSOUND_DOWNLOAD_PROGRESS') {
       const { pct } = msg.payload || {};
       updateProgressPill(pct < 100 ? `Сборка HLS: ${pct}%` : null);
@@ -127,6 +131,9 @@
   });
 
   function openArsoundSettings(section = null) {
+    const inlineHost = isMobileWeb() && location.pathname.startsWith('/settings')
+      ? document.querySelector('main')
+      : null;
     window.__ARSOUND_OPEN_SETTINGS__?.(
       {
         rpc,
@@ -142,7 +149,8 @@
           return st.dislikedTracks || {};
         },
       },
-      section
+      section,
+      { inlineHost }
     );
   }
 
@@ -1117,31 +1125,24 @@
       }
     }
 
-    // 5. Mobile Web (m.soundcloud.com): header settings button + bottom NavBar "Волна" tab
-    const mobileHeaderRight = document.querySelector('[class*="Header_Position"] [class*="Header_RightContainer"]');
-    if (mobileHeaderRight && !mobileHeaderRight.querySelector('.arsound-mobile-settings-btn')) {
-      const mBtn = document.createElement('button');
-      mBtn.type = 'button';
-      mBtn.className = 'arsound-header-pill arsound-mobile-btn arsound-mobile-settings-btn';
-      mBtn.title = 'Настройки Arsound';
-      mBtn.innerHTML = `${window.__ARSOUND_LOGO_SVG__ ? window.__ARSOUND_LOGO_SVG__(14, 'var(--special-color, #4C9BFF)', 'currentColor', 34) : ''}<span>Arsound</span>`;
-      mBtn.addEventListener('click', () => openArsoundSettings());
-      mobileHeaderRight.prepend(mBtn);
-    }
-
+    // 5. Mobile Web (m.soundcloud.com): clean embedding in /settings, /you/library, and bottom NavBar tail
     const mobileNavList = document.querySelector('nav[class*="NavBar_NavBarContainer"] ul[class*="NavBar_NavBarList"]');
-    if (mobileNavList && !mobileNavList.querySelector('.arsound-mobile-wave-li')) {
-      const sampleLi = mobileNavList.querySelector('li');
+    if (
+      mobileNavList &&
+      mobileNavList.querySelector('a[href$="/search"]') &&
+      mobileNavList.querySelector('a[href$="/you/library"]') &&
+      !mobileNavList.querySelector('.arsound-mobile-wave-li')
+    ) {
+      const sampleLi = mobileNavList.querySelector('a[href$="/discover"]')?.closest('li') || mobileNavList.querySelector('li');
       const sampleLink = sampleLi?.querySelector('a');
       const sampleTitle = sampleLi?.querySelector('p');
-      const sampleSvg = sampleLi?.querySelector('svg');
       const li = document.createElement('li');
       li.className = `${sampleLi?.className || ''} arsound-mobile-wave-li`.trim();
       const a = document.createElement('a');
       a.className = sampleLink?.className || '';
       a.href = '#arsound-wave';
       a.innerHTML = `
-        <svg class="${sampleSvg?.className?.baseVal || ''}" height="32" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <svg height="24" width="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="color:var(--secondary-color, currentColor);">
           <path fill="currentColor" d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/>
         </svg>
         <p class="${sampleTitle?.className || ''}">Волна</p>
@@ -1151,9 +1152,45 @@
         openMyWave();
       });
       li.appendChild(a);
-      const feedLi = mobileNavList.querySelector('a[href$="/feed"]')?.closest('li');
-      if (feedLi?.nextSibling) mobileNavList.insertBefore(li, feedLi.nextSibling);
-      else mobileNavList.appendChild(li);
+      // Append strictly at the end so React's Home / Feed / Search / Library indices are untouched
+      mobileNavList.appendChild(li);
+    }
+
+    if (isMobileWeb() && (location.pathname === '/settings' || location.pathname === '/you/library')) {
+      const menuList = document.querySelector('main ul[class*="List_VerticalList"]');
+      const sampleItem = menuList?.querySelector('a[class*="NavMenu_MenuItem"]');
+      if (menuList && sampleItem && !menuList.querySelector('.arsound-mobile-settings-li')) {
+        const sampleContent = sampleItem.querySelector('[class*="NavMenu_MenuItemContent"]');
+        const chevron = '<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="m9.47 6.53 5.47 5.47-5.47 5.47 1.06 1.06L17.06 12 10.53 5.47 9.47 6.53Z"/></svg>';
+
+        if (location.pathname === '/you/library') {
+          const wLi = document.createElement('li');
+          wLi.style.cssText = 'margin-top: 8px; margin-left: 0px; padding-right: 0px;';
+          wLi.className = 'arsound-mobile-wave-menu-li';
+          wLi.innerHTML = `<a class="${sampleItem.className}" href="#arsound-wave"><div class="${sampleContent?.className || ''}" style="display:flex;align-items:center;gap:8px;">${MI_WAVE}<span>Моя волна</span></div>${chevron}</a>`;
+          wLi.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); openMyWave(); });
+          menuList.appendChild(wLi);
+        }
+
+        const sLi = document.createElement('li');
+        sLi.style.cssText = 'margin-top: 8px; margin-left: 0px; padding-right: 0px;';
+        sLi.className = 'arsound-mobile-settings-li';
+        const logoHtml = window.__ARSOUND_LOGO_SVG__ ? window.__ARSOUND_LOGO_SVG__(16, 'var(--special-color, #4C9BFF)', 'currentColor', 36) : '';
+        const targetHref = location.pathname === '/settings' ? '#arsound' : 'https://m.soundcloud.com/settings#arsound';
+        sLi.innerHTML = `<a class="${sampleItem.className}" href="${targetHref}"><div class="${sampleContent?.className || ''}" style="display:flex;align-items:center;gap:8px;color:var(--special-color,var(--as-accent,#ff5500));">${logoHtml}<span>Arsound</span></div>${chevron}</a>`;
+        sLi.querySelector('a').addEventListener('click', (e) => {
+          if (location.pathname === '/settings') {
+            e.preventDefault();
+            history.replaceState(null, '', '/settings#arsound');
+            openArsoundSettings();
+          }
+        });
+        menuList.appendChild(sLi);
+      }
+
+      if (location.pathname === '/settings' && location.hash === '#arsound' && !document.getElementById('arsound-settings-page')) {
+        openArsoundSettings();
+      }
     }
   }
 
