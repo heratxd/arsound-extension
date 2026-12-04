@@ -12,6 +12,7 @@ const COPY_ITEMS = [
   'rules',
   'icons',
   'README.md',
+  'CHANGELOG.md',
 ];
 
 function copyRecursive(src, dest) {
