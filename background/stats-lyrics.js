@@ -178,7 +178,7 @@ export async function clearStats() {
 function parseLrc(lrcText) {
   if (!lrcText) return [];
   const lines = [];
-  const regex = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\](.*)/;
+  const regex = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\](.*)/;
   for (const raw of lrcText.split(/\r?\n/)) {
     const m = raw.match(regex);
     if (!m) continue;
@@ -854,82 +854,135 @@ async function hmacSha256Base64(secret, message) {
 }
 
 async function fetchYandexLyrics({ artist, title, durationSec }) {
-  const query = [artist, title].filter(Boolean).join(' ').trim();
-  if (!query) return null;
+  const fullQuery = [artist, title].filter(Boolean).join(' ').trim();
+  const titleQuery = String(title || '').trim();
+  const queries = [...new Set([fullQuery, titleQuery].filter(Boolean))];
+  if (!queries.length) return null;
 
-  const headers = {
-    'X-Yandex-Music-Client': 'YandexMusicDesktopAppWindows/5.13.2',
-    Accept: 'application/json',
-  };
-
-  const searchRes = await fetch(
-    `https://api.music.yandex.net/search?text=${encodeURIComponent(query)}&type=track&page=0`,
-    { headers, credentials: 'include' }
-  );
-  if (!searchRes.ok) return null;
-  const searchJson = await searchRes.json().catch(() => null);
-  const candidates = searchJson?.result?.tracks?.results || [];
-  if (!candidates.length) return null;
+  const yaClients = [
+    { base: 'https://api.music.yandex.ru', client: 'YandexMusicWebNext/4.1787.0', secret: '7tvSmFbyf5hJnIHhCimDDD' },
+    { base: 'https://api.music.yandex.net', client: 'YandexMusicWebNext/4.1787.0', secret: '7tvSmFbyf5hJnIHhCimDDD' },
+    { base: 'https://api.music.yandex.net', client: 'YandexMusicDesktopAppWindows/5.13.2', secret: 'kzqU4XhfCaY6B6JTHODeq5' },
+  ];
 
   const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const cleanArtist = norm(artist);
+  const cleanTitle = norm(title);
 
-  const match = candidates.find((tr) => {
-    if (!tr?.id || tr.lyricsAvailable === false) return false;
-    if (!isTitleSimilar(tr.title, title)) return false;
-    const trArtists = (tr.artists || []).map((a) => norm(a?.name));
-    if (cleanArtist && trArtists.length) {
-      const artistOk = trArtists.some((a) => a && (a.includes(cleanArtist) || cleanArtist.includes(a)));
-      if (!artistOk) return false;
+  const extractTracks = (json) => {
+    const std = json?.result?.tracks?.results || json?.tracks?.results;
+    if (Array.isArray(std) && std.length) return std;
+    const mixed = json?.result?.results || json?.results || [];
+    if (!Array.isArray(mixed)) return [];
+    return mixed
+      .filter((r) => r && (r.type === 'track' || r.type === 'ugc_track' || r.track?.id || r.id))
+      .map((r) => r.track || r)
+      .filter((tr) => tr && tr.id && tr.title);
+  };
+
+  let rawCandidates = [];
+  let matchedClient = yaClients[0];
+
+  for (const cfg of yaClients) {
+    const headers = { 'X-Yandex-Music-Client': cfg.client, Accept: 'application/json' };
+    for (const q of queries) {
+      const urls = [
+        `${cfg.base}/search?text=${encodeURIComponent(q)}&type=track&page=0`,
+        `${cfg.base}/search/instant/mixed?text=${encodeURIComponent(q)}&type=track,ugc_track&page=0`,
+      ];
+      for (const u of urls) {
+        try {
+          const res = await fetch(u, { headers, credentials: 'include' });
+          if (!res.ok) continue;
+          const json = await res.json().catch(() => null);
+          const list = extractTracks(json);
+          if (list.length) {
+            rawCandidates = list;
+            matchedClient = cfg;
+            break;
+          }
+        } catch {}
+      }
+      if (rawCandidates.length) break;
     }
-    if (durationSec > 0 && tr.durationMs > 0 && Math.abs(tr.durationMs / 1000 - durationSec) > 30) {
-      return false;
+    if (rawCandidates.length) break;
+  }
+
+  if (!rawCandidates.length) return null;
+
+  const ranked = [];
+  for (const tr of rawCandidates) {
+    if (!tr?.id || !isTitleSimilar(tr.title, title)) continue;
+    const trArtists = (tr.artists || []).map((a) => norm(a?.name)).filter(Boolean);
+    const artistOk = !cleanArtist || !trArtists.length || trArtists.some((a) => a.includes(cleanArtist) || cleanArtist.includes(a));
+    if (!artistOk) continue;
+
+    let score = 0;
+    if (norm(tr.title) === cleanTitle) score += 40;
+    if (cleanArtist && trArtists.some((a) => a === cleanArtist)) score += 30;
+    if (tr.lyricsInfo?.hasAvailableSyncLyrics) score += 25;
+    else if (tr.lyricsInfo?.hasAvailableTextLyrics || tr.lyricsAvailable) score += 15;
+    if (durationSec > 0 && tr.durationMs > 0) {
+      const diff = Math.abs(tr.durationMs / 1000 - durationSec);
+      if (diff <= 15) score += 15;
+      else if (diff <= 35) score += 5;
+      else if (diff > 120) score -= 20;
     }
-    return true;
-  });
-  if (!match) return null;
+    ranked.push({ tr, score });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  if (!ranked.length) return null;
 
-  const artistName = (match.artists || []).map((a) => a?.name).filter(Boolean).join(', ') || artist;
-  const ts = Math.floor(Date.now() / 1000);
-  const sign = await hmacSha256Base64('p93jhgh689SBReK6ghtw62', `${match.id}${ts}`);
+  const clientTryOrder = [matchedClient, ...yaClients.filter((c) => c !== matchedClient)];
 
-  for (const format of ['LRC', 'TEXT']) {
-    const lRes = await fetch(
-      `https://api.music.yandex.net/tracks/${encodeURIComponent(match.id)}/lyrics?format=${format}&timeStamp=${ts}&sign=${encodeURIComponent(sign)}`,
-      { headers, credentials: 'include' }
-    );
-    if (!lRes.ok) continue;
-    const lJson = await lRes.json().catch(() => null);
-    const dlUrl = lJson?.result?.downloadUrl;
-    if (!dlUrl) continue;
-    const txtRes = await fetch(dlUrl);
-    if (!txtRes.ok) continue;
-    const text = (await txtRes.text()).trim();
-    if (!text) continue;
+  for (const { tr } of ranked.slice(0, 3)) {
+    const artistName = (tr.artists || []).map((a) => a?.name).filter(Boolean).join(', ') || artist;
+    for (const cfg of clientTryOrder) {
+      const headers = { 'X-Yandex-Music-Client': cfg.client, Accept: 'application/json' };
+      const ts = Math.floor(Date.now() / 1000);
+      const sign = await hmacSha256Base64(cfg.secret, `${tr.id}${ts}`);
 
-    if (format === 'LRC') {
-      const synced = parseLrc(text);
-      if (synced.length) {
-        return {
-          source: 'Яндекс Музыка',
-          syncKind: 'line',
-          trackName: match.title || title,
-          artistName,
-          instrumental: false,
-          synced,
-          plain: synced.map((l) => l.text).join('\n'),
-        };
+      for (const format of ['LRC', 'TEXT']) {
+        try {
+          const lRes = await fetch(
+            `${cfg.base}/tracks/${encodeURIComponent(tr.id)}/lyrics?format=${format}&timeStamp=${ts}&sign=${encodeURIComponent(sign)}`,
+            { headers, credentials: 'include' }
+          );
+          if (!lRes.ok) continue;
+          const lJson = await lRes.json().catch(() => null);
+          const dlUrl = lJson?.result?.downloadUrl || lJson?.downloadUrl;
+          if (!dlUrl) continue;
+          const txtRes = await fetch(dlUrl);
+          if (!txtRes.ok) continue;
+          const text = (await txtRes.text()).trim();
+          if (!text) continue;
+
+          if (format === 'LRC') {
+            const synced = parseLrc(text);
+            if (synced.length) {
+              return {
+                source: 'Яндекс Музыка',
+                syncKind: 'line',
+                trackName: tr.title || title,
+                artistName,
+                instrumental: false,
+                synced,
+                plain: synced.map((l) => l.text).join('\n'),
+              };
+            }
+          }
+          return {
+            source: 'Яндекс Музыка',
+            syncKind: 'static',
+            trackName: tr.title || title,
+            artistName,
+            instrumental: false,
+            synced: null,
+            plain: text,
+          };
+        } catch {}
       }
     }
-    return {
-      source: 'Яндекс Музыка',
-      syncKind: 'static',
-      trackName: match.title || title,
-      artistName,
-      instrumental: false,
-      synced: null,
-      plain: text,
-    };
   }
   return null;
 }

@@ -102,5 +102,37 @@
       "initiatorDomains": ["soundcloud.com"],
       "resourceTypes": ["xmlhttprequest", "ping", "other"]
     }
+  },
+  {
+    "id": 12,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Origin", "operation": "set", "value": "https://music.yandex.ru" },
+        { "header": "Referer", "operation": "set", "value": "https://music.yandex.ru/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||api.music.yandex.ru^",
+      "excludedInitiatorDomains": ["music.yandex.ru", "music.yandex.com"],
+      "resourceTypes": ["xmlhttprequest", "other"]
+    }
+  },
+  {
+    "id": 13,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        { "header": "Origin", "operation": "set", "value": "https://music.yandex.ru" },
+        { "header": "Referer", "operation": "set", "value": "https://music.yandex.ru/" }
+      ]
+    },
+    "condition": {
+      "urlFilter": "||api.music.yandex.net^",
+      "excludedInitiatorDomains": ["music.yandex.ru", "music.yandex.com"],
+      "resourceTypes": ["xmlhttprequest", "other"]
+    }
   }
 ]
