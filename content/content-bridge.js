@@ -1003,6 +1003,25 @@
         provider: selectedProvider,
       });
       if (seq !== lyricsFetchSeq || !drawer.classList.contains('m-visible')) return;
+      if (providerSel) {
+        rpc('ARSOUND_CHECK_LYRICS_PROVIDERS', {
+          artist: info.artist,
+          title: info.title,
+          durationSec: getTotalTimeSec(),
+          isrc,
+          url: info.syntheticUrl ? '' : info.url,
+        })
+          .then((avail) => {
+            if (seq !== lyricsFetchSeq || !Array.isArray(avail)) return;
+            const allowed = new Set(['auto', ...avail]);
+            for (const opt of providerSel.options) {
+              const ok = allowed.has(opt.value);
+              opt.hidden = !ok;
+              opt.disabled = !ok;
+            }
+          })
+          .catch(() => {});
+      }
       drawer.dataset.loaded = '1';
       syncDrawerInkVars(drawer);
 

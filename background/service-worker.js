@@ -15,7 +15,7 @@ import {
 } from './my-wave.js';
 import { checkAllServiceSessions, listUserCollections } from './service-auth.js';
 import { createPlaylist, likeTrack, resolveUrl, saveAuth } from './soundcloud-api.js';
-import { clearStats, fetchLyrics, getStatsSummary, recordListen } from './stats-lyrics.js';
+import { checkAvailableLyricsProviders, clearStats, fetchLyrics, getStatsSummary, recordListen } from './stats-lyrics.js';
 import { runPlaylistTransfer } from './transfer.js';
 import { downloadYtMusicTrack, getYtAudioStream, searchYtMusic } from './ytmusic.js';
 
@@ -214,6 +214,9 @@ onMessage(async (msg, sender) => {
 
     case 'ARSOUND_FETCH_LYRICS':
       return await fetchLyrics(payload || {});
+
+    case 'ARSOUND_CHECK_LYRICS_PROVIDERS':
+      return await checkAvailableLyricsProviders(payload || {});
 
     case 'ARSOUND_SET_SLEEP_TIMER': {
       const minutes = Number(payload?.minutes) || 0;

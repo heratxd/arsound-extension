@@ -562,6 +562,18 @@ export async function fetchLyrics({ artist, title, durationSec = 0, isrc = null,
     }
   }
 
+  if (provider === 'auto' || !provider) {
+    try {
+      const yukino = await fetchYukinoLyrics({
+        url: typeof url === 'string' ? url : '',
+        artist: targetArtist,
+        title: targetTitle,
+        durationSec,
+      });
+      if (yukino) return yukino;
+    } catch {}
+  }
+
   let spicyStaticFallback = null;
   if (provider !== 'lrclib' && settings.spicyLyricsApiKey) {
     try {
@@ -710,7 +722,38 @@ export async function fetchLyrics({ artist, title, durationSec = 0, isrc = null,
     if (ovh?.plain) return ovh;
   } catch {}
 
-  throw new Error('Текст песни не найден (проверены SpicyLyrics, LRCLIB, Yukino Lyrics, Яндекс Музыка, Kugou, Genius и lyrics.ovh)');
+  throw new Error('Текст песни не найден (проверены Yukino Lyrics, SpicyLyrics, LRCLIB, Яндекс Музыка, Kugou, Genius и lyrics.ovh)');
+}
+
+export async function checkAvailableLyricsProviders({ artist, title, durationSec = 0, isrc = null, url = '' } = {}) {
+  const settings = await getSettings();
+  const rawArtist = String(artist || '').trim();
+  const rawTitle = String(title || '').trim();
+  const clean = cleanTrackMeta(rawArtist, rawTitle);
+  const targetArtist = clean.artist || rawArtist;
+  const targetTitle = clean.title || rawTitle;
+
+  const checks = [
+    ['yukino', () => fetchYukinoLyrics({ url, artist: targetArtist, title: targetTitle, durationSec })],
+    ['lrclib', () => fetchLyrics({ artist: rawArtist, title: rawTitle, durationSec, isrc, url, provider: 'lrclib' })],
+    ['yandex', () => fetchYandexLyrics({ artist: targetArtist, title: targetTitle, durationSec })],
+    ['genius', () => fetchGeniusLyrics({ artist: targetArtist, title: targetTitle })],
+    ['kugou', () => fetchKugouLyrics({ artist: targetArtist, title: targetTitle, durationSec })],
+    ['ovh', () => fetchLyricsOvh({ artist: targetArtist, title: targetTitle })],
+  ];
+  if (settings.spicyLyricsApiKey) {
+    checks.push(['spicy', () => fetchSpicyLyrics({ apiKey: settings.spicyLyricsApiKey, isrc, artist: rawArtist, title: rawTitle, clean, durationSec })]);
+  }
+
+  const results = await Promise.allSettled(
+    checks.map(async ([key, fn]) => {
+      const res = await fn();
+      return res && (res.synced?.length || res.plain || res.instrumental) ? key : null;
+    })
+  );
+  return results
+    .filter((r) => r.status === 'fulfilled' && r.value)
+    .map((r) => r.value);
 }
 
 function decodeHtmlEntities(str) {
