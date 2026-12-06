@@ -895,7 +895,13 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
         const startMs = Number(ln?.startMs);
         if (!text || !Number.isFinite(startMs)) return null;
         const endMs = Number(ln?.endMs);
-        const rawSyls = Array.isArray(ln?.syllables) ? ln.syllables : Array.isArray(ln?.words) ? ln.words : null;
+        const rawSyls = Array.isArray(ln?.segments)
+          ? ln.segments
+          : Array.isArray(ln?.syllables)
+            ? ln.syllables
+            : Array.isArray(ln?.words)
+              ? ln.words
+              : null;
         const syllables = rawSyls?.length
           ? rawSyls
               .map((s) => {
@@ -903,9 +909,10 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
                 const sStart = Number(s?.startMs);
                 if (!sText || !Number.isFinite(sStart)) return null;
                 const sEnd = Number(s?.endMs);
+                const hasTrailingSpace = /\s$/.test(sText);
                 return {
-                  text: sText,
-                  partOfWord: Boolean(s?.partOfWord),
+                  text: sText.trimEnd(),
+                  partOfWord: typeof s?.partOfWord === 'boolean' ? s.partOfWord : !hasTrailingSpace,
                   timeSec: sStart / 1000,
                   endSec: Number.isFinite(sEnd) && sEnd > sStart ? sEnd / 1000 : sStart / 1000 + 0.35,
                 };
