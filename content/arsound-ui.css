@@ -888,6 +888,22 @@
   transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
+.arsound-lyrics-provider {
+  flex: none;
+  height: 28px;
+  max-width: 108px;
+  padding: 0 8px;
+  margin-right: 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(var(--sl-ink-rgb, 255, 255, 255), 0.14);
+  background: rgba(20, 22, 28, 0.72);
+  color: var(--font-primary-color, #ffffff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
 .arsound-lyrics-action:hover {
   background: rgba(var(--sl-ink-rgb, 255, 255, 255), 0.06) !important;
   color: var(--font-primary-color, var(--as-text, #fff)) !important;

@@ -520,14 +520,50 @@ async function fetchSpicyLyrics({ apiKey, isrc, artist, title, clean, durationSe
   return staticFallback;
 }
 
-export async function fetchLyrics({ artist, title, durationSec, isrc }) {
+export async function fetchLyrics({ artist, title, durationSec = 0, isrc = null, url = '', provider = 'auto' } = {}) {
   const settings = await getSettings();
   const rawArtist = String(artist || '').trim();
   const rawTitle = String(title || '').trim();
   const clean = cleanTrackMeta(rawArtist, rawTitle);
+  const targetArtist = clean.artist || rawArtist;
+  const targetTitle = clean.title || rawTitle;
+
+  if (provider && provider !== 'auto') {
+    if (provider === 'spicy') {
+      if (!settings.spicyLyricsApiKey) throw new Error('Не указан SpicyLyrics API Key в настройках Arsound');
+      const spicy = await fetchSpicyLyrics({ apiKey: settings.spicyLyricsApiKey, isrc, artist: rawArtist, title: rawTitle, clean, durationSec });
+      if (spicy) return spicy;
+      throw new Error('Текст в SpicyLyrics не найден');
+    }
+    if (provider === 'yukino') {
+      const yukino = await fetchYukinoLyrics({ url, artist: targetArtist, title: targetTitle, durationSec });
+      if (yukino) return yukino;
+      throw new Error('Текст в Yukino Lyrics не найден');
+    }
+    if (provider === 'yandex') {
+      const ya = await fetchYandexLyrics({ artist: targetArtist, title: targetTitle, durationSec });
+      if (ya) return ya;
+      throw new Error('Текст в Яндекс Музыке не найден');
+    }
+    if (provider === 'kugou') {
+      const kugou = await fetchKugouLyrics({ artist: targetArtist, title: targetTitle, durationSec });
+      if (kugou) return kugou;
+      throw new Error('Текст в Kugou не найден');
+    }
+    if (provider === 'genius') {
+      const genius = await fetchGeniusLyrics({ artist: targetArtist, title: targetTitle });
+      if (genius) return genius;
+      throw new Error('Текст в Genius не найден');
+    }
+    if (provider === 'ovh') {
+      const ovh = await fetchLyricsOvh({ artist: targetArtist, title: targetTitle });
+      if (ovh) return ovh;
+      throw new Error('Текст в lyrics.ovh не найден');
+    }
+  }
 
   let spicyStaticFallback = null;
-  if (settings.spicyLyricsApiKey) {
+  if (provider !== 'lrclib' && settings.spicyLyricsApiKey) {
     try {
       const spicy = await fetchSpicyLyrics({
         apiKey: settings.spicyLyricsApiKey,
@@ -606,7 +642,35 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
     };
   }
 
-  // 2b. Yandex Music synced LRC fallback (great for RU/CIS tracks)
+  if (provider === 'lrclib') {
+    if (record?.plainLyrics) {
+      return {
+        source: 'LRCLIB',
+        syncKind: 'static',
+        trackName: record.trackName,
+        artistName: record.artistName,
+        instrumental: !!record.instrumental,
+        synced: null,
+        plain: record.plainLyrics,
+      };
+    }
+    throw new Error('Текст в LRCLIB не найден');
+  }
+
+  // 2b. Yukino Lyrics (lyrics.yukino.my)
+  let yukinoStaticFallback = null;
+  try {
+    const yukino = await fetchYukinoLyrics({
+      url: typeof url === 'string' ? url : '',
+      artist: targetArtist,
+      title: targetTitle,
+      durationSec,
+    });
+    if (yukino?.synced?.length) return yukino;
+    if (yukino?.plain) yukinoStaticFallback = yukino;
+  } catch {}
+
+  // 2c. Yandex Music synced LRC fallback (great for RU/CIS tracks)
   let yaStaticFallback = null;
   try {
     const ya = await fetchYandexLyrics({ artist: clean.artist || rawArtist, title: clean.title || rawTitle, durationSec });
@@ -632,6 +696,7 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
       plain: record.plainLyrics,
     };
   }
+  if (yukinoStaticFallback) return yukinoStaticFallback;
   if (yaStaticFallback) return yaStaticFallback;
 
   // 3. Static fallbacks: Genius -> lyrics.ovh
@@ -645,7 +710,7 @@ export async function fetchLyrics({ artist, title, durationSec, isrc }) {
     if (ovh?.plain) return ovh;
   } catch {}
 
-  throw new Error('Текст песни не найден (проверены SpicyLyrics, LRCLIB, Яндекс Музыка, Kugou, Genius и lyrics.ovh)');
+  throw new Error('Текст песни не найден (проверены SpicyLyrics, LRCLIB, Yukino Lyrics, Яндекс Музыка, Kugou, Genius и lyrics.ovh)');
 }
 
 function decodeHtmlEntities(str) {
@@ -817,6 +882,112 @@ async function fetchGeniusLyrics({ artist, title }) {
     synced: null,
     plain,
   };
+}
+
+async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
+  const normalizePayload = (data) => {
+    if (!data) return null;
+    const rawLines = Array.isArray(data.lines) ? data.lines : [];
+    let hasSyllables = false;
+    const synced = rawLines
+      .map((ln) => {
+        const text = String(ln?.text || '').trim();
+        const startMs = Number(ln?.startMs);
+        if (!text || !Number.isFinite(startMs)) return null;
+        const endMs = Number(ln?.endMs);
+        const rawSyls = Array.isArray(ln?.syllables) ? ln.syllables : Array.isArray(ln?.words) ? ln.words : null;
+        const syllables = rawSyls?.length
+          ? rawSyls
+              .map((s) => {
+                const sText = String(s?.text ?? '');
+                const sStart = Number(s?.startMs);
+                if (!sText || !Number.isFinite(sStart)) return null;
+                const sEnd = Number(s?.endMs);
+                return {
+                  text: sText,
+                  partOfWord: Boolean(s?.partOfWord),
+                  timeSec: sStart / 1000,
+                  endSec: Number.isFinite(sEnd) && sEnd > sStart ? sEnd / 1000 : sStart / 1000 + 0.35,
+                };
+              })
+              .filter(Boolean)
+          : null;
+        if (syllables?.length) hasSyllables = true;
+        return {
+          timeSec: startMs / 1000,
+          endSec: Number.isFinite(endMs) && endMs > startMs ? endMs / 1000 : undefined,
+          text,
+          ...(syllables?.length ? { syllables } : {}),
+        };
+      })
+      .filter(Boolean);
+    const plain = String(data.plainLyrics || '').trim();
+    if (!synced.length && !plain) return null;
+    const srcTag = data.source && String(data.source).toLowerCase() !== 'local'
+      ? `Yukino (${data.source})`
+      : 'Yukino Lyrics';
+    return {
+      source: srcTag,
+      syncKind: hasSyllables ? 'syllable' : synced.length ? 'line' : 'static',
+      trackName: data.title || title,
+      artistName: data.artist || artist,
+      instrumental: false,
+      synced: synced.length ? synced : null,
+      plain,
+    };
+  };
+
+  if (url && /^https?:\/\//i.test(url)) {
+    try {
+      const byUrl = new URL('https://lyrics.yukino.my/backend/v1/lyrics');
+      byUrl.searchParams.set('url', url);
+      const res = await fetch(byUrl.toString());
+      if (res.ok) {
+        const parsed = normalizePayload(await res.json());
+        if (parsed) return parsed;
+      }
+    } catch {}
+  }
+
+  const targetTitle = String(title || '').trim();
+  const targetArtist = String(artist || '').trim();
+  if (!targetTitle) return null;
+
+  const searchUrl = new URL('https://lyrics.yukino.my/backend/v1/search');
+  if (targetArtist) searchUrl.searchParams.set('artist', targetArtist);
+  searchUrl.searchParams.set('title', targetTitle);
+  searchUrl.searchParams.set('q', `${targetArtist} ${targetTitle}`.trim());
+
+  const sRes = await fetch(searchUrl.toString());
+  if (!sRes.ok) return null;
+  const sJson = await sRes.json();
+  const results = Array.isArray(sJson?.results) ? sJson.results : [];
+  if (!results.length) return null;
+
+  const candidates = results
+    .filter((r) => isTitleSimilar(targetTitle, r.title) && (!targetArtist || isArtistSimilar(targetArtist, r.artist)))
+    .sort((a, b) => {
+      const aSync = a.syncKind && a.syncKind !== 'none' ? 1 : 0;
+      const bSync = b.syncKind && b.syncKind !== 'none' ? 1 : 0;
+      if (bSync !== aSync) return bSync - aSync;
+      if (durationSec > 0 && a.duration && b.duration) {
+        return Math.abs(a.duration - durationSec) - Math.abs(b.duration - durationSec);
+      }
+      return 0;
+    });
+
+  for (const cand of candidates.slice(0, 3)) {
+    if (!cand?.id) continue;
+    try {
+      const lUrl = new URL('https://lyrics.yukino.my/backend/v1/lyrics');
+      lUrl.searchParams.set('id', cand.id);
+      const lRes = await fetch(lUrl.toString());
+      if (!lRes.ok) continue;
+      const parsed = normalizePayload(await lRes.json());
+      if (parsed) return parsed;
+    } catch {}
+  }
+  return null;
 }
 
 async function fetchLyricsOvh({ artist, title }) {

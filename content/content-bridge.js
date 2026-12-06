@@ -787,6 +787,16 @@
             <div class="sc-font-light sc-type-medium sc-text-h2 arsound-lyrics-title" id="as-lyr-t">Текст песни</div>
             <div class="arsound-lyrics-sub" id="as-lyr-a"></div>
           </div>
+          <select class="arsound-lyrics-provider" id="as-lyr-provider" title="Источник текста">
+            <option value="auto">Авто</option>
+            <option value="yukino">Yukino</option>
+            <option value="lrclib">LRCLIB</option>
+            <option value="yandex">Яндекс</option>
+            <option value="genius">Genius</option>
+            <option value="kugou">Kugou</option>
+            <option value="ovh">lyrics.ovh</option>
+            <option value="spicy">SpicyLyrics</option>
+          </select>
           <button type="button" class="queue__clear sc-button sc-button-medium sc-text-h4 sc-px-1.5x sc-py-0.75x sc-mr-1x arsound-lyrics-action active" id="as-lyr-follow" title="Автопрокрутка">Авто</button>
           <button type="button" class="queue__hide sc-button sc-button-small sc-button-secondary sc-button-icon sc-mr-2x" id="as-lyr-close" title="Скрыть текст">
             <div><svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6.94 8l-4.47 4.47 1.06 1.06L8 9.06l4.47 4.47 1.06-1.06L9.06 8l4.47-4.47-1.06-1.06L8 6.94 3.53 2.47 2.47 3.53 6.94 8z" fill="currentColor"></path></svg></div>
@@ -801,6 +811,12 @@
     `;
 
     drawer.querySelector('#as-lyr-close').addEventListener('click', closeLyricsDrawer);
+    const providerSel = drawer.querySelector('#as-lyr-provider');
+    if (providerSel) {
+      providerSel.addEventListener('change', () => {
+        loadLyricsForCurrentTrack(true, providerSel.value || 'auto');
+      });
+    }
     const followBtn = drawer.querySelector('#as-lyr-follow');
     followBtn.addEventListener('click', () => {
       lyricsAutoScroll = !lyricsAutoScroll;
@@ -882,12 +898,15 @@
     return tokens;
   }
 
-  async function loadLyricsForCurrentTrack(force = false) {
+  async function loadLyricsForCurrentTrack(force = false, providerOverride = null) {
     const info = getPlayingTrackInfo();
     if (!info) return;
     if (!force && lyricsLoadedUrl === info.url && lyricsDrawerEl?.dataset.loaded === '1') return;
 
     const drawer = ensureLyricsDrawer();
+    const providerSel = drawer.querySelector('#as-lyr-provider');
+    const selectedProvider = providerOverride || providerSel?.value || 'auto';
+    if (providerSel && providerOverride) providerSel.value = providerOverride;
     const seq = ++lyricsFetchSeq;
     lyricsLoadedUrl = info.url;
     lyricsActiveIdx = -1;
@@ -917,6 +936,8 @@
         title: info.title,
         durationSec: getTotalTimeSec(),
         isrc,
+        url: info.syntheticUrl ? '' : info.url,
+        provider: selectedProvider,
       });
       if (seq !== lyricsFetchSeq || !drawer.classList.contains('m-visible')) return;
       drawer.dataset.loaded = '1';
