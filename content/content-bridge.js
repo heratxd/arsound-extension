@@ -797,6 +797,7 @@
             <option value="ovh">lyrics.ovh</option>
             <option value="spicy">SpicyLyrics</option>
           </select>
+          <button type="button" class="queue__clear sc-button sc-button-medium sc-text-h4 sc-px-1.5x sc-py-0.75x sc-mr-1x arsound-lyrics-action" id="as-lyr-notes" title="Пояснения к тексту" style="display:none;">Пояснения</button>
           <button type="button" class="queue__clear sc-button sc-button-medium sc-text-h4 sc-px-1.5x sc-py-0.75x sc-mr-1x arsound-lyrics-action active" id="as-lyr-follow" title="Автопрокрутка">Авто</button>
           <button type="button" class="queue__hide sc-button sc-button-small sc-button-secondary sc-button-icon sc-mr-2x" id="as-lyr-close" title="Скрыть текст">
             <div><svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6.94 8l-4.47 4.47 1.06 1.06L8 9.06l4.47 4.47 1.06-1.06L9.06 8l4.47-4.47-1.06-1.06L8 6.94 3.53 2.47 2.47 3.53 6.94 8z" fill="currentColor"></path></svg></div>
@@ -898,6 +899,68 @@
     return tokens;
   }
 
+  function openAnnotationsModal(trackTitle, notes) {
+    document.getElementById('arsound-lyrics-annotations-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'arsound-lyrics-annotations-modal';
+    modal.className = 'arsound-annotations-modal';
+
+    const card = document.createElement('div');
+    card.className = 'arsound-annotations-card';
+
+    const head = document.createElement('div');
+    head.className = 'arsound-annotations-head';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'arsound-annotations-title';
+    titleEl.textContent = `Пояснения · ${trackTitle}`;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'arsound-annotations-close';
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => modal.remove());
+    head.appendChild(titleEl);
+    head.appendChild(closeBtn);
+    card.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'arsound-annotations-list';
+    for (const item of notes) {
+      const box = document.createElement('div');
+      box.className = 'arsound-annotation-item';
+      const quote = String(item?.quote || item?.fragment || item?.lineText || item?.selectedText || '').trim();
+      const bodyTxt = String(item?.body || item?.text || item?.content || item?.explanation || '').trim();
+      const authorName = String(
+        item?.author?.displayName || item?.author?.name || item?.author?.handle || item?.authorName || ''
+      ).trim();
+
+      if (quote) {
+        const qEl = document.createElement('div');
+        qEl.className = 'arsound-annotation-quote';
+        qEl.textContent = `«${quote}»`;
+        box.appendChild(qEl);
+      }
+      if (bodyTxt) {
+        const bEl = document.createElement('div');
+        bEl.className = 'arsound-annotation-body';
+        bEl.textContent = bodyTxt;
+        box.appendChild(bEl);
+      }
+      if (authorName) {
+        const aEl = document.createElement('div');
+        aEl.className = 'arsound-annotation-author';
+        aEl.textContent = `— ${authorName}`;
+        box.appendChild(aEl);
+      }
+      list.appendChild(box);
+    }
+    card.appendChild(list);
+    modal.appendChild(card);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.remove();
+    });
+    document.body.appendChild(modal);
+  }
+
   async function loadLyricsForCurrentTrack(force = false, providerOverride = null) {
     const info = getPlayingTrackInfo();
     if (!info) return;
@@ -945,6 +1008,22 @@
 
       const followBtn = drawer.querySelector('#as-lyr-follow');
       if (followBtn) followBtn.style.display = data.synced?.length ? '' : 'none';
+
+      const notesBtn = drawer.querySelector('#as-lyr-notes');
+      if (notesBtn) {
+        const notes = Array.isArray(data.annotations) ? data.annotations : [];
+        if (notes.length) {
+          notesBtn.style.display = '';
+          notesBtn.textContent = `Пояснения (${notes.length})`;
+          notesBtn.onclick = (e) => {
+            e.stopPropagation();
+            openAnnotationsModal(info.title || 'Пояснения', notes);
+          };
+        } else {
+          notesBtn.style.display = 'none';
+          notesBtn.onclick = null;
+        }
+      }
 
       if (data.source) {
         const kindLabel = data.syncKind === 'syllable'

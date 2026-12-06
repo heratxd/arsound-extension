@@ -885,7 +885,7 @@ async function fetchGeniusLyrics({ artist, title }) {
 }
 
 async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
-  const normalizePayload = (data) => {
+  const normalizePayload = async (data) => {
     if (!data) return null;
     const rawLines = Array.isArray(data.lines) ? data.lines : [];
     let hasSyllables = false;
@@ -933,6 +933,18 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
     const srcTag = data.source && String(data.source).toLowerCase() !== 'local'
       ? `Yukino (${data.source})`
       : 'Yukino Lyrics';
+    let annotations = [];
+    if (data.id && Number(data.annotationCount) > 0) {
+      try {
+        const aUrl = new URL('https://lyrics.yukino.my/backend/v1/annotations');
+        aUrl.searchParams.set('id', data.id);
+        const aRes = await fetch(aUrl.toString());
+        if (aRes.ok) {
+          const aJson = await aRes.json();
+          if (Array.isArray(aJson?.annotations)) annotations = aJson.annotations;
+        }
+      } catch {}
+    }
     return {
       source: srcTag,
       syncKind: hasSyllables ? 'syllable' : synced.length ? 'line' : 'static',
@@ -941,6 +953,7 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
       instrumental: false,
       synced: synced.length ? synced : null,
       plain,
+      annotations,
     };
   };
 
@@ -950,7 +963,7 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
       byUrl.searchParams.set('url', url);
       const res = await fetch(byUrl.toString());
       if (res.ok) {
-        const parsed = normalizePayload(await res.json());
+        const parsed = await normalizePayload(await res.json());
         if (parsed) return parsed;
       }
     } catch {}
@@ -990,7 +1003,7 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
       lUrl.searchParams.set('id', cand.id);
       const lRes = await fetch(lUrl.toString());
       if (!lRes.ok) continue;
-      const parsed = normalizePayload(await lRes.json());
+      const parsed = await normalizePayload(await lRes.json());
       if (parsed) return parsed;
     } catch {}
   }
