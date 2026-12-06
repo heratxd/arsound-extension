@@ -956,7 +956,7 @@ async function fetchYukinoLyrics({ url, artist, title, durationSec }) {
                 return {
                   text: sText.trimEnd(),
                   partOfWord: typeof s?.partOfWord === 'boolean' ? s.partOfWord : !hasTrailingSpace,
-                  timeSec: sStart / 1000,
+                  startSec: sStart / 1000,
                   endSec: Number.isFinite(sEnd) && sEnd > sStart ? sEnd / 1000 : sStart / 1000 + 0.35,
                 };
               })

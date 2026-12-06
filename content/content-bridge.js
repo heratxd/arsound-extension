@@ -9,7 +9,19 @@
   }
 
   async function rpc(type, payload = {}) {
-    const res = await ext.runtime.sendMessage({ type, payload });
+    if (!ext?.runtime?.sendMessage) {
+      throw new Error('Расширение было обновлено — обновите вкладку (F5)');
+    }
+    let res;
+    try {
+      res = await ext.runtime.sendMessage({ type, payload });
+    } catch (err) {
+      const msg = String(err?.message || err || '');
+      if (msg.includes('Extension context invalidated')) {
+        throw new Error('Расширение было обновлено — обновите вкладку (F5)');
+      }
+      throw err;
+    }
     if (!res?.ok) throw new Error(res?.error || 'Ошибка Arsound');
     return res.data;
   }
