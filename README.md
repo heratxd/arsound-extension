@@ -8,7 +8,7 @@
 
 ## English
 
-Browser extension port of the Android mod [Allvoid/arsound](https://github.com/Allvoid/arsound) for Chrome / Chromium MV3 and Firefox MV3, adapted natively to the SoundCloud Desktop web UI.
+Browser extension port of the Android mod [Allvoid/arsound](https://github.com/Allvoid/arsound) for Chrome / Chromium MV3 and Firefox MV3, adapted natively to SoundCloud Desktop (`soundcloud.com`) and Mobile Web (`m.soundcloud.com`). See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ### Features
 - **Themes, Live Backgrounds & Fonts (`Golos`, `Manrope`, `Geologica`, `Nunito`, `Onest`, `Unbounded`, `Comfortaa`):**
@@ -20,7 +20,7 @@ Browser extension port of the Android mod [Allvoid/arsound](https://github.com/A
   - Embedded right inside SoundCloud (header `Arsound` button, `/settings` tab, `...` menu, and clicking the browser extension icon) — no separate popup window.
 - **Audio & Lyrics:**
   - 10-band Web Audio Equalizer with 21 presets and preamp (`-50..+25 dB`), **Speed up / Slowed** (vinyl pitch/rate), **Bass boost**, **Reverb**, sleep timer, draggable **Next up** & **Lyrics** drawers.
-  - Multi-provider lyrics waterfall: **SpicyLyrics** (`Syllable` / `Line` / `Static`), **LRCLIB**, **Kugou**, **Genius**, and **lyrics.ovh**.
+  - Multi-provider lyrics waterfall with **Yukino Lyrics (`lyrics.yukino.my`)** as primary source (including syllable-level `segments` & track annotations popup), **SpicyLyrics** (`Syllable` / `Line` / `Static`), **LRCLIB**, **Yandex Music**, **Kugou**, **Genius**, and **lyrics.ovh**, plus an in-drawer provider switcher filtered to available sources.
 - **Downloads, Filters, Transfer & Stats:**
   - MP3/M4A & AES-128 HLS track/playlist downloading, ad & Go+ upsell removal, telemetry blocker, duplicate & repost filters, **Dislike**, playlist transfer from **Yandex Music**, **VK**, and **YouTube Music**, YouTube Music search inside SoundCloud `/search`, local listening stats + PNG Review Card export.
 
@@ -35,7 +35,7 @@ node scripts/build.mjs
 
 ## Русский
 
-Порт Android-мода [Allvoid/arsound](https://github.com/Allvoid/arsound) в браузерное расширение (Chrome / Chromium MV3 и Firefox MV3), встроенный прямо в десктопный интерфейс SoundCloud.
+Порт Android-мода [Allvoid/arsound](https://github.com/Allvoid/arsound) в браузерное расширение (Chrome / Chromium MV3 и Firefox MV3) для десктопного (`soundcloud.com`) и мобильного (`m.soundcloud.com`) веба SoundCloud. История изменений — в [CHANGELOG.md](CHANGELOG.md).
 
 ### Что перенесено и добавлено
 - **Темы, живые эффекты и шрифты (`Golos`, `Manrope`, `Geologica`, `Nunito`, `Onest`, `Unbounded`, `Comfortaa`):**
@@ -47,7 +47,7 @@ node scripts/build.mjs
   - Настройки Arsound открываются прямо на сайте (кнопка **Arsound** в шапке, вкладка в `/settings`, пункт в `...` и по клику на иконку расширения).
 - **Звук и тексты песен:**
   - 10-полосный Web Audio эквалайзер с 21 пресетом и преампом (`-50..+25 дБ`), меню эффектов в плеере (**Speed up / Slowed**, **Bass boost**, **Reverb**), таймер сна, перетаскиваемые окна **Next up** и текста.
-  - Поиск текстов: **SpicyLyrics** (`Syllable` / `Line` / `Static`), **LRCLIB**, **Kugou**, **Genius** и **lyrics.ovh**.
+  - Поиск текстов: **Yukino Lyrics (`lyrics.yukino.my`, основной источник)** с послоговой синхронизацией (`segments`) и окном пояснений (аннотаций), **SpicyLyrics** (`Syllable` / `Line` / `Static`), **LRCLIB**, **Яндекс Музыка**, **Kugou**, **Genius** и **lyrics.ovh**, а также переключатель доступных источников прямо в окне текста.
 - **Скачивание, фильтры, перенос и статистика:**
   - Прямые потоки и сборка/расшифровка HLS (AES-128), удаление рекламы/Go+/телеметрии, фильтр дубликатов и репостов, **Не нравится**, перенос из **Яндекс Музыки**, **VK** и **YouTube Music**, поиск YouTube Music в `/search`, локальная статистика + PNG-карточка **Итоги периода**.
 
