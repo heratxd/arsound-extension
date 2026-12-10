@@ -1,15 +1,57 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Arsound / Yukino Stats</title><link rel="stylesheet" href="yukino-options.css"><script type="module" src="yukino-options.js"></script></head>
-<body><main>
-<p class="brand">Arsound / Yukino Stats</p>
-<h1>Синхронизация статистики</h1>
-<p>Yukino получит сводку за 30 дней и до 15 недавних записей: названия, исполнители и время прослушивания. Аудио, ссылки и данные входа не отправляются. На сайте статистика видна только тебе.</p>
-<a href="https://stats.yukino.my/#account" target="_blank" rel="noopener noreferrer">Открыть Yukino Stats и получить ключ</a>
-<form id="pair">
-<label for="token">Ключ Arsound из Yukino Stats</label>
-<input id="token" name="token" type="password" autocomplete="off" spellcheck="false" required maxlength="50" placeholder="ar1_…">
-<button type="submit">Разрешить синхронизацию</button></form>
-<div id="linked" hidden><button type="button" id="refresh">Обновить сейчас</button><button type="button" id="stop">Остановить на этом браузере</button><p>Чтобы удалить копию с сервера и отозвать ключ, отключи Arsound в аккаунте Yukino Stats.</p></div>
-<p id="status" role="status"></p>
-</main></body></html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arsound · Yukino Stats</title>
+  <link rel="stylesheet" href="yukino-options.css">
+  <script src="../content/theme-effects.js" defer></script>
+  <script src="../content/theme-engine.js" defer></script>
+  <script type="module" src="yukino-options.js"></script>
+</head>
+<body>
+  <main class="as-yo-shell">
+    <header class="as-yo-head">
+      <div class="as-yo-brand">
+        <img class="as-yo-logo" src="../icons/icon-48.png" alt="Arsound" width="28" height="28">
+        <span>Arsound · Yukino Stats</span>
+      </div>
+      <h1>Синхронизация статистики</h1>
+      <p class="as-yo-desc">
+        Yukino получит сводку за 30 дней и до 15 недавних записей: названия, исполнители и время прослушивания.
+        Аудио, ссылки и данные входа не отправляются. На сайте статистика видна только тебе.
+      </p>
+      <a class="as-yo-link" href="https://stats.yukino.my/#account" target="_blank" rel="noopener noreferrer">
+        Открыть Yukino Stats и получить ключ ↗
+      </a>
+    </header>
+
+    <form id="pair" class="as-yo-card">
+      <label class="as-yo-label" for="token">Ключ Arsound из Yukino Stats</label>
+      <input
+        id="token"
+        name="token"
+        class="as-yo-input"
+        type="password"
+        autocomplete="off"
+        spellcheck="false"
+        required
+        maxlength="50"
+        placeholder="ar1_…"
+      >
+      <button type="submit" class="as-yo-btn as-yo-btn--primary">Разрешить синхронизацию</button>
+    </form>
+
+    <div id="linked" class="as-yo-card" hidden>
+      <div class="as-yo-badge">Подключено к Yukino Stats</div>
+      <div class="as-yo-actions">
+        <button type="button" id="refresh" class="as-yo-btn as-yo-btn--primary">Обновить сейчас</button>
+        <button type="button" id="stop" class="as-yo-btn as-yo-btn--secondary">Остановить на этом браузере</button>
+      </div>
+      <p class="as-yo-hint">Чтобы удалить копию с сервера и отозвать ключ, отключи Arsound в аккаунте Yukino Stats.</p>
+    </div>
+
+    <p id="status" class="as-yo-status" role="status"></p>
+  </main>
+</body>
+</html>
