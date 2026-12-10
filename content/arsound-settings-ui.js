@@ -296,7 +296,7 @@
       let helpBox = null;
       if (details) {
         helpBox = document.createElement('div');
-        helpBox.className = 'as-help-box';
+        helpBox.className = 'as-help-box as-sub-block';
         helpBox.style.display = 'none';
         helpBox.textContent = details;
         wrap.appendChild(helpBox);
@@ -309,7 +309,7 @@
       let sub = null;
       if (children) {
         sub = document.createElement('div');
-        sub.className = 'as-indent';
+        sub.className = 'as-indent as-sub-block';
         sub.style.display = checked ? 'flex' : 'none';
         children(sub);
         wrap.appendChild(sub);
@@ -1153,13 +1153,10 @@
         ]));
 
         const yukinoWrap = document.createElement('div');
-        yukinoWrap.style.cssText = 'padding:12px 16px;display:flex;flex-direction:column;gap:10px;';
+        yukinoWrap.style.cssText = 'display:flex;flex-direction:column;gap:10px;width:100%;';
         yukinoWrap.innerHTML = `
-          <div style="font-size:13px;color:var(--as-muted,#9a9da8);line-height:1.45;">
-            Yukino получит сводку за 30 дней и до 15 недавних записей (названия, исполнители, время). На сайте статистика видна только тебе.
-          </div>
           <a href="https://stats.yukino.my/#account" target="_blank" rel="noopener noreferrer"
-             style="font-size:13px;font-weight:600;color:var(--as-accent,#ff5500);text-decoration:none;align-self:flex-start;">
+             style="font-size:12.5px;font-weight:600;color:var(--as-accent,#ff5500);text-decoration:none;align-self:flex-start;">
             Открыть Yukino Stats и получить ключ ↗
           </a>
           <div data-yk-pair style="display:flex;flex-direction:column;gap:8px;">
@@ -1177,6 +1174,7 @@
           </div>
           <div data-yk-status style="font-size:12.5px;color:var(--as-muted,#9a9da8);min-height:16px;"></div>
         `;
+        let yukinoLinked = false;
         const ykFailures = {
           invalid: 'Ключ должен начинаться с ar1_.',
           revoked: 'Ключ недействителен или отозван. Создай новый в Yukino Stats.',
@@ -1189,12 +1187,22 @@
         const ykTokEl = yukinoWrap.querySelector('[data-yk-token]');
         const ykStatusEl = yukinoWrap.querySelector('[data-yk-status]');
         const setYkStatus = (txt) => { ykStatusEl.textContent = txt || ''; };
+
+        let ykRowWrap = null;
         const refreshYukino = async () => {
           try {
             const r = await rpc('ARSOUND_YUKINO_STATE');
-            const linked = Boolean(r?.linked);
-            ykPairEl.style.display = linked ? 'none' : 'flex';
-            ykLinkedEl.style.display = linked ? 'flex' : 'none';
+            yukinoLinked = Boolean(r?.linked);
+            ykPairEl.style.display = yukinoLinked ? 'none' : 'flex';
+            ykLinkedEl.style.display = yukinoLinked ? 'flex' : 'none';
+            if (yukinoLinked && ykRowWrap) {
+              const cb = ykRowWrap.querySelector('input[type="checkbox"]');
+              const tile = ykRowWrap.querySelector('.as-icon-tile');
+              const indent = ykRowWrap.querySelector('.as-indent');
+              if (cb) cb.checked = true;
+              if (tile) tile.classList.add('lit');
+              if (indent) indent.style.display = 'flex';
+            }
             if (r?.error) setYkStatus(ykFailures[r.error] || 'Не удалось синхронизировать.');
             else if (r?.savedAt) setYkStatus('Последняя синхронизация: ' + new Date(r.savedAt * 1000).toLocaleString('ru'));
             else setYkStatus('');
@@ -1233,9 +1241,21 @@
         });
         yukinoWrap.querySelector('[data-yk-sync]').addEventListener('click', () => runYukinoAct('ARSOUND_YUKINO_SYNC'));
         yukinoWrap.querySelector('[data-yk-stop]').addEventListener('click', () => runYukinoAct('ARSOUND_YUKINO_STOP'));
-        refreshYukino();
 
-        bodyEl.appendChild(card('Yukino Stats', [yukinoWrap]));
+        ykRowWrap = toggleRow({
+          icon: 'stats',
+          label: 'Синхронизация с Yukino Stats',
+          brief: 'Сводка за 30 дней и до 15 недавних записей только в твоём аккаунте.',
+          checked: false,
+          onChange: async (v) => {
+            if (!v && yukinoLinked) {
+              await runYukinoAct('ARSOUND_YUKINO_STOP');
+            }
+          },
+          children: (sub) => sub.appendChild(yukinoWrap),
+        });
+        bodyEl.appendChild(card('Yukino Stats', [ykRowWrap]));
+        refreshYukino();
       } else if (secId === 'storage') {
         titleEl.textContent = 'Память и загрузки';
         bodyEl.appendChild(sectionHeader('storage', 'Память и загрузки', 'Настройки скачивания треков и плейлистов'));

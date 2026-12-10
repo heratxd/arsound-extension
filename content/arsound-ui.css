@@ -465,6 +465,58 @@
   position: relative;
   overflow-y: auto;
   padding: 10px 18px 26px;
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--as-accent, #ff5500) 42%, rgba(255, 255, 255, 0.16)) transparent;
+}
+
+.arsound-settings-body::-webkit-scrollbar,
+.arsound-annotations-list::-webkit-scrollbar,
+.arsound-lyrics-scrollOuter::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.arsound-settings-body::-webkit-scrollbar-track,
+.arsound-annotations-list::-webkit-scrollbar-track,
+.arsound-lyrics-scrollOuter::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.arsound-settings-body::-webkit-scrollbar-thumb,
+.arsound-annotations-list::-webkit-scrollbar-thumb,
+.arsound-lyrics-scrollOuter::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  transition: background-color 0.18s ease;
+}
+
+.arsound-settings-body::-webkit-scrollbar-thumb:hover,
+.arsound-annotations-list::-webkit-scrollbar-thumb:hover,
+.arsound-lyrics-scrollOuter::-webkit-scrollbar-thumb:hover {
+  background: var(--as-accent, #ff5500);
+}
+
+@keyframes as-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes as-sub-open {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .arsound-icon-btn {
@@ -490,6 +542,7 @@
   align-items: center;
   gap: 14px;
   padding: 10px 4px 14px;
+  animation: as-card-in 0.22s cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .as-sec-tile {
@@ -519,6 +572,11 @@
   border-radius: var(--as-card-radius, 12px);
   padding: 4px 14px;
   margin-bottom: 10px;
+  animation: as-card-in 0.24s cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.as-sub-block {
+  animation: as-sub-open 0.2s cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .as-nav-row, .as-row {
@@ -669,15 +727,86 @@
 
 .as-input, .as-select {
   width: 100%;
-  padding: 7px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(0, 0, 0, 0.28);
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--as-border, rgba(255, 255, 255, 0.14));
+  background: var(--as-surface2, rgba(0, 0, 0, 0.34));
   color: var(--as-text, #f4f4f6);
   font-size: 13px;
+  color-scheme: dark;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.as-select { width: auto; }
+.as-input:focus, .as-select:focus {
+  outline: none;
+  border-color: var(--as-accent, #ff5500);
+  box-shadow: 0 0 0 3px var(--as-glow, rgba(255, 85, 0, 0.2));
+}
+
+.as-select {
+  width: auto;
+  cursor: pointer;
+}
+
+.arsound-settings-shell select,
+.arsound-lyrics-drawer select,
+.arsound-wave-modal select {
+  color-scheme: dark;
+  background-color: var(--as-surface2, #1b1e26) !important;
+  color: var(--as-text, #f4f4f6) !important;
+  border-color: var(--as-border, rgba(255, 255, 255, 0.16)) !important;
+}
+
+.arsound-settings-shell select option,
+.arsound-lyrics-drawer select option,
+.arsound-wave-modal select option {
+  background-color: var(--as-surface, #16181f) !important;
+  color: var(--as-text, #f4f4f6) !important;
+}
+
+.as-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--as-border, rgba(255, 255, 255, 0.16));
+  background: var(--as-surface2, rgba(255, 255, 255, 0.08));
+  color: var(--as-text, #f4f4f6);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.as-btn:hover:not(:disabled) {
+  border-color: var(--as-accent, #ff5500);
+  filter: brightness(1.08);
+}
+
+.as-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.as-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.as-btn-primary {
+  background: var(--as-accent, #ff5500);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 6px 18px var(--as-glow, rgba(255, 85, 0, 0.28));
+}
+
+.as-btn-primary:hover:not(:disabled) {
+  border-color: transparent;
+  filter: brightness(1.1);
+}
 
 .as-highlight {
   outline: 2px solid var(--as-accent, #ff5500);
