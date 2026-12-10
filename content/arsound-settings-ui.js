@@ -67,7 +67,7 @@
     { sec: 'recommendations', id: 'row-dislike', title: '«Не нравится» у треков', kw: 'не нравится дизлайк скрыть рекомендации' },
     { sec: 'wave', id: 'row-wave', title: 'Моя волна: источники и память', kw: 'моя волна soundcloud lastfm deezer память забыть' },
     { sec: 'stats', id: 'row-stats', title: 'Статистика прослушиваний и Итоги года', kw: 'статистика прослушивания итоги года карточка' },
-    { sec: 'scrobble', id: 'row-scrobble', title: 'Скробблинг (ListenBrainz)', kw: 'скробблинг listenbrainz токен' },
+    { sec: 'scrobble', id: 'row-scrobble', title: 'Скробблинг (ListenBrainz и Yukino Stats)', kw: 'скробблинг listenbrainz yukino stats юкино токен ключ' },
     { sec: 'storage', id: 'row-dl', title: 'Скачивание треков и HLS', kw: 'скачать загрузки прогрессив hls m4a mp3' },
     { sec: 'ads', id: 'row-ads', title: 'Реклама и подписка Go / Go+', kw: 'реклама go go+ pro подписка баннеры' },
     { sec: 'privacy', id: 'row-telemetry', title: 'Телеметрия', kw: 'телеметрия приватность' },
@@ -1123,14 +1123,6 @@
             }),
           ]),
           card('Результаты', [summaryBox]),
-          card('Yukino Stats', [
-            actionRow({
-              icon: 'stats',
-              label: 'Подключить Yukino Stats',
-              sub: 'Сводка за 30 дней и недавнее только в твоём аккаунте Yukino.',
-              onClick: () => rpc('ARSOUND_OPEN_YUKINO_OPTIONS'),
-            }),
-          ]),
           card('Удаление', [
             actionRow({
               icon: 'trash',
@@ -1145,7 +1137,7 @@
         );
       } else if (secId === 'scrobble') {
         titleEl.textContent = 'Скробблинг';
-        bodyEl.appendChild(sectionHeader('stats', 'Скробблинг', 'Отправка прослушанного в ListenBrainz'));
+        bodyEl.appendChild(sectionHeader('stats', 'Скробблинг', 'Отправка прослушанного в ListenBrainz и синхронизация с Yukino Stats'));
         const tokInp = document.createElement('div');
         tokInp.id = 'row-scrobble';
         tokInp.innerHTML = `<input type="text" class="as-input" placeholder="Токен из listenbrainz.org/settings" value="${s.listenBrainzToken || ''}">`;
@@ -1159,6 +1151,91 @@
             children: (sub) => sub.appendChild(tokInp),
           }),
         ]));
+
+        const yukinoWrap = document.createElement('div');
+        yukinoWrap.style.cssText = 'padding:12px 16px;display:flex;flex-direction:column;gap:10px;';
+        yukinoWrap.innerHTML = `
+          <div style="font-size:13px;color:var(--as-muted,#9a9da8);line-height:1.45;">
+            Yukino получит сводку за 30 дней и до 15 недавних записей (названия, исполнители, время). На сайте статистика видна только тебе.
+          </div>
+          <a href="https://stats.yukino.my/#account" target="_blank" rel="noopener noreferrer"
+             style="font-size:13px;font-weight:600;color:var(--as-accent,#ff5500);text-decoration:none;align-self:flex-start;">
+            Открыть Yukino Stats и получить ключ ↗
+          </a>
+          <div data-yk-pair style="display:flex;flex-direction:column;gap:8px;">
+            <input type="password" class="as-input" data-yk-token autocomplete="off" spellcheck="false" maxlength="50" placeholder="Ключ из Yukino Stats (ar1_…)">
+            <button type="button" class="as-btn as-btn-primary" data-yk-connect>Разрешить синхронизацию</button>
+          </div>
+          <div data-yk-linked style="display:none;flex-direction:column;gap:8px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="as-btn as-btn-primary" data-yk-sync style="flex:1;">Обновить сейчас</button>
+              <button type="button" class="as-btn" data-yk-stop style="flex:1;">Остановить на этом браузере</button>
+            </div>
+            <div style="font-size:12px;color:var(--as-muted,#9a9da8);">
+              Чтобы удалить копию с сервера и отозвать ключ, отключи Arsound в аккаунте Yukino Stats.
+            </div>
+          </div>
+          <div data-yk-status style="font-size:12.5px;color:var(--as-muted,#9a9da8);min-height:16px;"></div>
+        `;
+        const ykFailures = {
+          invalid: 'Ключ должен начинаться с ar1_.',
+          revoked: 'Ключ недействителен или отозван. Создай новый в Yukino Stats.',
+          'rate-limit': 'Погоди немного и попробуй ещё раз.',
+          network: 'Нет связи с Yukino Stats.',
+          unavailable: 'Yukino Stats пока не принял данные.',
+        };
+        const ykPairEl = yukinoWrap.querySelector('[data-yk-pair]');
+        const ykLinkedEl = yukinoWrap.querySelector('[data-yk-linked]');
+        const ykTokEl = yukinoWrap.querySelector('[data-yk-token]');
+        const ykStatusEl = yukinoWrap.querySelector('[data-yk-status]');
+        const setYkStatus = (txt) => { ykStatusEl.textContent = txt || ''; };
+        const refreshYukino = async () => {
+          try {
+            const r = await rpc('ARSOUND_YUKINO_STATE');
+            const linked = Boolean(r?.linked);
+            ykPairEl.style.display = linked ? 'none' : 'flex';
+            ykLinkedEl.style.display = linked ? 'flex' : 'none';
+            if (r?.error) setYkStatus(ykFailures[r.error] || 'Не удалось синхронизировать.');
+            else if (r?.savedAt) setYkStatus('Последняя синхронизация: ' + new Date(r.savedAt * 1000).toLocaleString('ru'));
+            else setYkStatus('');
+          } catch {
+            setYkStatus('Не удалось прочитать статус Yukino Stats.');
+          }
+        };
+        const runYukinoAct = async (type, payload) => {
+          const btns = [...yukinoWrap.querySelectorAll('button')];
+          btns.forEach((b) => { b.disabled = true; });
+          setYkStatus('Секунду…');
+          try {
+            const r = await rpc(type, payload);
+            if (r?.ok) {
+              ykTokEl.value = '';
+              showToast(type === 'ARSOUND_YUKINO_STOP' ? 'Синхронизация Yukino Stats остановлена' : 'Yukino Stats синхронизирован');
+              await refreshYukino();
+            } else {
+              await refreshYukino();
+              setYkStatus(ykFailures[r?.error] || 'Не удалось синхронизировать.');
+            }
+          } catch {
+            setYkStatus('Не удалось связаться с расширением.');
+          } finally {
+            btns.forEach((b) => { b.disabled = false; });
+          }
+        };
+        yukinoWrap.querySelector('[data-yk-connect]').addEventListener('click', () => {
+          runYukinoAct('ARSOUND_YUKINO_PAIR', { token: ykTokEl.value.trim() });
+        });
+        ykTokEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            runYukinoAct('ARSOUND_YUKINO_PAIR', { token: ykTokEl.value.trim() });
+          }
+        });
+        yukinoWrap.querySelector('[data-yk-sync]').addEventListener('click', () => runYukinoAct('ARSOUND_YUKINO_SYNC'));
+        yukinoWrap.querySelector('[data-yk-stop]').addEventListener('click', () => runYukinoAct('ARSOUND_YUKINO_STOP'));
+        refreshYukino();
+
+        bodyEl.appendChild(card('Yukino Stats', [yukinoWrap]));
       } else if (secId === 'storage') {
         titleEl.textContent = 'Память и загрузки';
         bodyEl.appendChild(sectionHeader('storage', 'Память и загрузки', 'Настройки скачивания треков и плейлистов'));
