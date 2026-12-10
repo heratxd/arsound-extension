@@ -80,8 +80,13 @@ async function broadcastStateToTabs() {
 onMessage(async (msg, sender) => {
   const { type, payload } = msg || {};
 
-  if (typeof type === 'string' && type.startsWith('ARSOUND_YUKINO_') && sender?.url !== ext.runtime.getURL(YUKINO_OPTIONS)) {
-    return {ok: false, error: 'forbidden'};
+  if (typeof type === 'string' && type.startsWith('ARSOUND_YUKINO_')) {
+    const senderUrl = String(sender?.url || '');
+    const fromOptions = senderUrl === ext.runtime.getURL(YUKINO_OPTIONS);
+    const fromSoundCloud = /^https:\/\/(m\.)?soundcloud\.com\//i.test(senderUrl);
+    if (sender?.id !== ext.runtime.id || (!fromOptions && !fromSoundCloud)) {
+      return { ok: false, error: 'forbidden' };
+    }
   }
 
   switch (type) {
