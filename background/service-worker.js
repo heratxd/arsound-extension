@@ -19,6 +19,8 @@ import { checkAvailableLyricsProviders, clearStats, fetchLyrics, getStatsSummary
 import { runPlaylistTransfer } from './transfer.js';
 import { downloadYtMusicTrack, getYtAudioStream, searchYtMusic } from './ytmusic.js';
 
+import { YUKINO_ALARM, YUKINO_OPTIONS, pairYukino, queueYukinoSync, stopYukino, syncYukino, yukinoState } from './yukino-stats.js';
+
 const SLEEP_ALARM = 'arsound_sleep_timer';
 
 ext.action?.onClicked?.addListener(async (clickedTab) => {
@@ -49,6 +51,10 @@ ext.action?.onClicked?.addListener(async (clickedTab) => {
 });
 
 ext.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === YUKINO_ALARM) {
+    await syncYukino().catch(() => {});
+    return;
+  }
   if (alarm.name === SLEEP_ALARM) {
     const tabs = await ext.tabs.query({ url: ['*://*.soundcloud.com/*'] });
     for (const tab of tabs) {
@@ -74,7 +80,22 @@ async function broadcastStateToTabs() {
 onMessage(async (msg, sender) => {
   const { type, payload } = msg || {};
 
+  if (typeof type === 'string' && type.startsWith('ARSOUND_YUKINO_') && sender?.url !== ext.runtime.getURL(YUKINO_OPTIONS)) {
+    return {ok: false, error: 'forbidden'};
+  }
+
   switch (type) {
+    case 'ARSOUND_OPEN_YUKINO_OPTIONS':
+      await ext.tabs.create({url: ext.runtime.getURL(YUKINO_OPTIONS)});
+      return {opened: true};
+    case 'ARSOUND_YUKINO_STATE':
+      return await yukinoState();
+    case 'ARSOUND_YUKINO_PAIR':
+      return await pairYukino(payload?.token);
+    case 'ARSOUND_YUKINO_STOP':
+      return await stopYukino();
+    case 'ARSOUND_YUKINO_SYNC':
+      return await syncYukino();
     case 'ARSOUND_AUTH_CAPTURED':
       await saveAuth(payload || {});
       return { saved: true };
@@ -204,13 +225,21 @@ onMessage(async (msg, sender) => {
     }
 
     case 'ARSOUND_RECORD_LISTEN':
-      return await recordListen(payload || {});
+      {
+        const updated = await recordListen(payload || {});
+        if (updated) await queueYukinoSync().catch(() => {});
+        return updated;
+      }
 
     case 'ARSOUND_GET_STATS':
       return await getStatsSummary(payload?.periodDays ?? 30);
 
     case 'ARSOUND_CLEAR_STATS':
-      return await clearStats();
+      {
+        const summary = await clearStats();
+        await queueYukinoSync().catch(() => {});
+        return summary;
+      }
 
     case 'ARSOUND_FETCH_LYRICS':
       return await fetchLyrics(payload || {});

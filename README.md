@@ -24,6 +24,9 @@ Browser extension port of the Android mod [Allvoid/arsound](https://github.com/A
 - **Downloads, Filters, Transfer & Stats:**
   - MP3/M4A & AES-128 HLS track/playlist downloading, ad & Go+ upsell removal, telemetry blocker, duplicate & repost filters, **Dislike**, playlist transfer from **Yandex Music**, **VK**, and **YouTube Music**, YouTube Music search inside SoundCloud `/search`, local listening stats + PNG Review Card export.
 
+### Yukino Stats
+In **Arsound → Statistics → Connect Yukino Stats**, enter the Arsound key from **Account** on [stats.yukino.my](https://stats.yukino.my/#account). Sync is off until you pair. It sends a private 30-day summary and up to 15 recent titles, without audio, track URLs, or SoundCloud credentials. Stop local sync from the extension; revoke the key and delete the server copy from Yukino Stats.
+
 ### Build & Install
 ```bash
 node scripts/build.mjs
@@ -50,6 +53,9 @@ node scripts/build.mjs
   - Поиск текстов: **Yukino Lyrics (`lyrics.yukino.my`, основной источник)** с послоговой синхронизацией (`segments`) и окном пояснений (аннотаций), **SpicyLyrics** (`Syllable` / `Line` / `Static`), **LRCLIB**, **Яндекс Музыка**, **Kugou**, **Genius** и **lyrics.ovh**, а также переключатель доступных источников прямо в окне текста.
 - **Скачивание, фильтры, перенос и статистика:**
   - Прямые потоки и сборка/расшифровка HLS (AES-128), удаление рекламы/Go+/телеметрии, фильтр дубликатов и репостов, **Не нравится**, перенос из **Яндекс Музыки**, **VK** и **YouTube Music**, поиск YouTube Music в `/search`, локальная статистика + PNG-карточка **Итоги периода**.
+
+### Yukino Stats
+В **Arsound → Статистика → Подключить Yukino Stats** вставь ключ Arsound из раздела **Аккаунт** на [stats.yukino.my](https://stats.yukino.my/#account). До привязки ничего не отправляется. После неё синхронизируется личная сводка за 30 дней и до 15 недавних треков, без аудио, ссылок и данных входа SoundCloud. Остановить отправку можно в расширении, отозвать ключ и удалить копию — на Yukino Stats.
 
 ### Сборка и установка
 ```bash

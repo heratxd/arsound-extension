@@ -1123,6 +1123,14 @@
             }),
           ]),
           card('Результаты', [summaryBox]),
+          card('Yukino Stats', [
+            actionRow({
+              icon: 'stats',
+              label: 'Подключить Yukino Stats',
+              sub: 'Сводка за 30 дней и недавнее только в твоём аккаунте Yukino.',
+              onClick: () => rpc('ARSOUND_OPEN_YUKINO_OPTIONS'),
+            }),
+          ]),
           card('Удаление', [
             actionRow({
               icon: 'trash',
