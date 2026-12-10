@@ -98,9 +98,24 @@ export async function getStatsSummary(periodDays = 30) {
   let totalMs = 0;
   const trackMap = new Map();
   const artistMap = new Map();
+  const accountMap = new Map();
   const dayMap = new Map();
   let unknownArtistPlays = 0;
   const newArtists = [];
+  const reservedHandles = new Set(['you', 'discover', 'feed', 'search', 'sets', 'stations', 'charts', 'stream', 'messages', 'settings', 'upload', 'pro', 'go']);
+
+  const extractScAccount = (urlStr) => {
+    if (!urlStr) return '';
+    try {
+      const u = new URL(urlStr);
+      if (!/^(m\.)?soundcloud\.com$/i.test(u.hostname)) return '';
+      const seg = u.pathname.split('/').filter(Boolean)[0] || '';
+      if (!seg || reservedHandles.has(seg.toLowerCase())) return '';
+      return seg;
+    } catch {
+      return '';
+    }
+  };
 
   for (const e of events) {
     totalMs += Number(e.playedMs || 0);
@@ -120,6 +135,20 @@ export async function getStatsSummary(periodDays = 30) {
       artistMap.set(aKey, prevA);
     } else {
       unknownArtistPlays++;
+    }
+
+    const scHandle = extractScAccount(cleanUrl);
+    if (scHandle) {
+      const accKey = scHandle.toLowerCase();
+      const prevAcc = accountMap.get(accKey) || {
+        handle: scHandle,
+        url: `https://soundcloud.com/${scHandle}`,
+        count: 0,
+        playedMs: 0,
+      };
+      prevAcc.count += 1;
+      prevAcc.playedMs += Number(e.playedMs || 0);
+      accountMap.set(accKey, prevAcc);
     }
 
     const dayKey = toLocalDateKey(e.ts);
@@ -166,6 +195,7 @@ export async function getStatsSummary(periodDays = 30) {
     newArtistNames: newArtists.slice(0, 6),
     topTracks: [...trackMap.values()].sort((a, b) => b.count - a.count || b.playedMs - a.playedMs).slice(0, 10),
     topArtists: [...artistMap.values()].sort((a, b) => b.playedMs - a.playedMs || b.count - a.count).slice(0, 10),
+    topAccounts: [...accountMap.values()].sort((a, b) => b.playedMs - a.playedMs || b.count - a.count).slice(0, 10),
     buckets: sortedDays.slice(-14),
   };
 }

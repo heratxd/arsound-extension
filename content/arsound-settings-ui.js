@@ -1078,7 +1078,8 @@
           summary.newArtistsCount ? `Новых исполнителей: ${summary.newArtistsCount}` : '',
         ].filter(Boolean).join(' · ');
         const topT = (summary.topTracks || []).slice(0, 5).map((t, i) => `<div>${i + 1}. <b>${esc(t.title)}</b> — ${esc(t.artist)} (${t.count}×)</div>`).join('') || '<div>Пока пусто.</div>';
-        const topA = (summary.topArtists || []).slice(0, 5).map((a, i) => `<div>${i + 1}. <b>${esc(a.name)}</b> — ${formatDurationRu(a.playedMs)}</div>`).join('') || '<div>Пока пусто.</div>';
+        const topA = (summary.topArtists || []).slice(0, 5).map((a, i) => `<div>${i + 1}. <b>${esc(a.name)}</b> — ${formatDurationRu(a.playedMs)} (${a.count}×)</div>`).join('') || '<div>Пока пусто.</div>';
+        const topAcc = (summary.topAccounts || []).slice(0, 5).map((acc, i) => `<div>${i + 1}. <a href="${esc(acc.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--as-text,#f4f4f6);font-weight:700;text-decoration:none;">@${esc(acc.handle)}</a> — ${formatDurationRu(acc.playedMs)} (${acc.count}×)</div>`).join('') || '<div>Пока пусто.</div>';
         summaryBox.innerHTML = `
           <div style="font-size:26px;font-weight:800;font-family:var(--as-heading-font,inherit);">${formatDurationRu(summary.totalMs || 0)}</div>
           <div style="font-size:12.5px;color:var(--as-muted,#999);margin-bottom:4px;">Прослушиваний: ${summary.plays} · разных треков: ${summary.tracks} · дней подряд: ${summary.longestStreak}</div>
@@ -1088,6 +1089,8 @@
           ${topT}
           <div style="font-size:12px;font-weight:700;color:var(--as-accent,#ff5500);margin:10px 0 4px;">ИСПОЛНИТЕЛИ</div>
           ${topA}
+          <div style="font-size:12px;font-weight:700;color:var(--as-accent,#ff5500);margin:10px 0 4px;">АККАУНТЫ SOUNDCLOUD</div>
+          ${topAcc}
         `;
         bodyEl.append(
           card('Сбор и период', [
